@@ -1,6 +1,7 @@
 <idea-plugin>
     <id>io.github.darleywey.hono-endpoints</id>
     <name>Hono Endpoints</name>
+    <resource-bundle>messages.HonoBundle</resource-bundle>
     <vendor url="https://github.com/Darley-Wey">Darley-Wey</vendor>
 
     <description><![CDATA[
@@ -12,15 +13,18 @@
     <depends>com.intellij.modules.microservices</depends>
 
     <extensions defaultExtensionNs="com.intellij">
+        <codeInsight.lineMarkerProvider language="JavaScript" implementationClass="io.github.darleywey.honoendpoints.gutter.HonoLineMarkerProvider"/>
+        <codeInsight.daemonBoundCodeVisionProvider implementation="io.github.darleywey.honoendpoints.gutter.HonoParentCodeVisionProvider"/>
+        <config.codeVisionGroupSettingProvider implementation="io.github.darleywey.honoendpoints.gutter.HonoParentCodeVisionSettings"/>
         <microservices.endpointsProvider implementation="io.github.darleywey.honoendpoints.endpoints.HonoEndpointsProvider"/>
+        <referencesSearch implementation="io.github.darleywey.honoendpoints.gutter.HonoPathUsageSearcher"/>
+        <findUsagesHandlerFactory implementation="io.github.darleywey.honoendpoints.gutter.HonoPathUsagesHandlerFactory"/>
         <platform.backend.documentation.psiTargetProvider order="first" implementation="io.github.darleywey.honoendpoints.endpoints.HonoMethodDocumentationTargetProvider"/>
         <platform.backend.documentation.linkHandler implementation="io.github.darleywey.honoendpoints.endpoints.HonoDocumentationLinkHandler"/>
     </extensions>
 
     <actions>
         <action id="io.github.darleywey.honoendpoints.diagnostics.CopyFileDiagnostics"
-                class="io.github.darleywey.honoendpoints.diagnostics.CopyHonoFileDiagnosticsAction"
-                text="Copy Hono File Diagnostics"
-                description="Copy the current file's index flags and route counts without source text"/>
+                class="io.github.darleywey.honoendpoints.diagnostics.CopyHonoFileDiagnosticsAction"/>
     </actions>
 </idea-plugin>

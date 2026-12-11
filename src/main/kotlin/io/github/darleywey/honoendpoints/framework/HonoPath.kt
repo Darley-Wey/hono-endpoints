@@ -29,6 +29,16 @@ object HonoPath {
         return "$prefix$base$extra"
     }
 
+    /** Python Web Structure keeps the common suffix beginning at a whole path segment. */
+    fun commonPathMasked(paths: Collection<String>): String {
+        val unique = paths.distinct()
+        return when (unique.size) {
+            0 -> "/"
+            1 -> unique.single()
+            else -> "/.../" + unique.reduce(String::commonSuffixWith).substringAfter("/", "")
+        }
+    }
+
     fun parameterNames(path: String): List<String> =
         path.split('/').mapNotNull { segment ->
             when {

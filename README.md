@@ -19,6 +19,8 @@ The plugin is implemented in Kotlin and keeps Hono analysis separate from the Je
 - Rejects shadowed constructors, unrelated imports, type-only imports, and unsupported default imports
 - Supports local router aliases, method chains, and parent routes after `.route(prefix, child)`
 - Composes static `basePath()` and `.route()` prefixes, including nested and repeated mounts across files
+- Adds a globe at Hono constructors, `.route()` mounts, `.basePath()` prefixes, and HTTP methods. Find Usages matches concrete requests for parameterized and wildcard paths. Copy Path uses the selected node’s URLs. HTTP Client generates requests for methods registered at that exact path in the selected mount. For example, the globe on `.route('/mirror', inventory)` generates `POST /mirror` and `OPTIONS /mirror`. The menu also opens the module’s Endpoints window and offers parent navigation in English and Simplified Chinese.
+- Shows the complete URL above each static path in a chain, including on the root router. Click to navigate through the enclosing `.basePath()` and `.route()` prefixes to the root declaration. The root displays `/`. As in the Python plugin, multiple URLs share a shortened label such as `/.../items/:id`. A `▾` marks a choice of parent locations. Each row shows the complete URL, file, and line. Toggle the hints under **Editor → Inlay Hints → Code Vision**.
 - Supplies HTTP Client, OpenAPI, and documentation side-panel data from `EndpointsUrlTargetProvider`
 - HTTP Client uses SDK scheme constants and uppercase methods so the built-in request tab can generate a runnable request
 - OpenAPI extracts JSDoc `@summary` / `@description` / `@tag` and converts Hono `:id` and `*` segments into path parameters
@@ -111,7 +113,7 @@ Launch the development IDE:
 
 Tests cover ESM/CommonJS import aliases, class-target reference results, nested shadowing, composed `basePath()` and `.route()` prefixes, source navigation targets, cache reuse and invalidation, file creation/deletion, excluded roots, library/content overlaps, source-only projects, and recovery after indexing. Provider integration tests check content-only projects without source roots, SDK scope filters, real PSI references seeded with class-target results in the SDK's JavaScript resolution cache, and navigation offsets anchored to path-literal PSI elements. Documentation tests verify native-panel selection, exact HTTP method reference PSI and offsets, independence from handler shapes, and separation from path navigation and OpenAPI metadata.
 
-For interactive verification, open [examples/smoke](examples/smoke) in WebStorm; its README lists the three expected paths and navigation checks. This is separate from automated PSI/provider tests.
+The WebStorm integration suite and the Hono runtime suite share the example project and its route expectations. Run `./gradlew test --tests '*SmokeExampleIntegrationTest'` from the repository root, or open the example in WebStorm for the navigation and side-panel walkthrough. [Example and test commands](examples/smoke/README.md)
 
 To test against an installed IDE instead of downloading the default SDK:
 

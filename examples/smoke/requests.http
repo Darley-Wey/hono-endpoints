@@ -1,0 +1,23 @@
+### Nested mount
+POST http://localhost:3000/child/v1/items
+Content-Type: application/json
+
+{"name":"notebook"}
+
+### Second mount of the same route
+POST http://localhost:3000/mirror
+Content-Type: application/json
+
+{"name":"notebook"}
+
+### Use the same URL with another HTTP method
+OPTIONS http://localhost:3000/mirror
+
+### Path parameter
+GET http://localhost:3000/mirror/42
+
+### Same endpoint through the other mount
+GET http://localhost:3000/child/v1/items/42
+
+### Wildcard spanning two path segments
+GET http://localhost:3000/mirror/files/docs/readme

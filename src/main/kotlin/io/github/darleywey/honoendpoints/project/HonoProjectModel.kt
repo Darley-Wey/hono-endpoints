@@ -12,10 +12,13 @@ import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
 import io.github.darleywey.honoendpoints.analysis.HonoProjectScanner
 import io.github.darleywey.honoendpoints.model.HonoEndpointGroup
+import io.github.darleywey.honoendpoints.model.HonoMountIndex
+import io.github.darleywey.honoendpoints.model.HonoRouteGraph
 
 /** Project-level cache; the Endpoints adapter never scans PSI on its own. */
 object HonoProjectModel {
-    private val ENDPOINTS_KEY = Key.create<CachedValue<List<HonoEndpointGroup>>>("hono.endpoints.groups")
+    private val ROUTES_KEY = Key.create<CachedValue<HonoRouteGraph>>("hono.routes.graph")
+    private val MOUNTS_KEY = Key.create<CachedValue<HonoMountIndex>>("hono.routes.mounts")
 
     fun invalidationTrackers(project: Project): Array<ModificationTracker> = arrayOf(
         PsiModificationTracker.getInstance(project),
@@ -28,11 +31,21 @@ object HonoProjectModel {
         invalidationTrackers(project).sumOf { it.modificationCount }
     }
 
-    fun endpointGroups(project: Project): List<HonoEndpointGroup> {
-        if (project.isDisposed || DumbService.isDumb(project)) return emptyList()
-        return CachedValuesManager.getManager(project).getCachedValue(project, ENDPOINTS_KEY, {
+    fun endpointGroups(project: Project): List<HonoEndpointGroup> = routeGraph(project).groups
+
+    internal fun mounts(project: Project): HonoMountIndex {
+        if (project.isDisposed || DumbService.isDumb(project)) return HonoMountIndex()
+        project.getUserData(ROUTES_KEY)?.upToDateOrNull?.get()?.let { return it.mounts }
+        return CachedValuesManager.getManager(project).getCachedValue(project, MOUNTS_KEY, {
+            CachedValueProvider.Result.create(HonoProjectScanner.scanMounts(project), *invalidationTrackers(project))
+        }, false)
+    }
+
+    internal fun routeGraph(project: Project): HonoRouteGraph {
+        if (project.isDisposed || DumbService.isDumb(project)) return HonoRouteGraph()
+        return CachedValuesManager.getManager(project).getCachedValue(project, ROUTES_KEY, {
             CachedValueProvider.Result.create(
-                HonoProjectScanner.scanProject(project),
+                HonoProjectScanner.scanGraph(project),
                 *invalidationTrackers(project),
             )
         }, false)

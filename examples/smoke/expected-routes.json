@@ -1,0 +1,26 @@
+{
+  "app.ts": {
+    "GET /child/v1/health": 200,
+    "GET /hono-smoke/esm": 200,
+    "POST /hono-smoke/items": 200
+  },
+  "app.cjs": {
+    "GET /hono-smoke/cjs": 200
+  },
+  "routes/items.mjs": {
+    "GET /child/v1/items/:id": 200,
+    "GET /child/v1/items/files/*": 200,
+    "POST /child/v1/items": 201,
+    "PUT /child/v1/items/:id": 200,
+    "PATCH /child/v1/items/:id": 200,
+    "DELETE /child/v1/items/:id": 204,
+    "OPTIONS /child/v1/items": 204,
+    "GET /mirror/:id": 200,
+    "GET /mirror/files/*": 200,
+    "POST /mirror": 201,
+    "PUT /mirror/:id": 200,
+    "PATCH /mirror/:id": 200,
+    "DELETE /mirror/:id": 204,
+    "OPTIONS /mirror": 204
+  }
+}

@@ -32,6 +32,7 @@ import io.github.darleywey.honoendpoints.model.HonoEndpointGroup
 import io.github.darleywey.honoendpoints.project.HonoProjectModel
 
 /** Thin JetBrains adapter. Route discovery lives in [HonoProjectModel], not here. */
+@JvmDefaultWithoutCompatibility
 class HonoEndpointsProvider :
     EndpointsUrlTargetProvider<HonoEndpointGroup, HonoEndpoint> {
 

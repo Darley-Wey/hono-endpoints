@@ -8,19 +8,29 @@ import com.intellij.microservices.url.UrlTargetInfo
 import com.intellij.psi.PsiElement
 import io.github.darleywey.honoendpoints.model.HonoEndpoint
 
-class HonoUrlTargetInfo(private val endpoint: HonoEndpoint) : UrlTargetInfo {
+class HonoUrlTargetInfo internal constructor(
+    private val fullPath: String,
+    override val methods: Set<String>,
+    private val target: PsiElement,
+    private val endpointSource: PsiElement?,
+) : UrlTargetInfo {
+    constructor(endpoint: HonoEndpoint) : this(endpoint.path, setOf(endpoint.method), endpoint.target, endpoint.source)
+
+    // The HTTP Client converts one method per UrlTargetInfo into an editable request.
+    internal fun requestTargets(): List<HonoUrlTargetInfo> =
+        if (methods.size == 1) listOf(this) else methods.map { HonoUrlTargetInfo(fullPath, setOf(it), target, endpointSource) }
+
     override val schemes: List<String> = HTTP_SCHEMES
     override val authorities: List<Authority> = listOf(Authority.Exact("$LOCALHOST:3000"))
-    override val path: UrlPath = UrlPath.fromExactString(endpoint.path)
-    override val methods: Set<String> = setOf(endpoint.method)
-    override val source: String = endpoint.source.containingFile?.name.orEmpty()
+    override val path: UrlPath = UrlPath.fromExactString(fullPath)
+    override val source: String = (endpointSource ?: target).containingFile?.name.orEmpty()
     override val documentationPsiElement: PsiElement?
-        get() = if (endpoint.source.isValid && endpoint.target.isValid) {
-            HonoEndpointDocumentation.documentationElement(endpoint).takeIf { it.isValid }
+        get() = if (endpointSource != null && endpointSource.isValid && target.isValid) {
+            HonoEndpointDocumentation.documentationElement(endpointSource).takeIf { it.isValid }
         } else {
             null
         }
 
     override fun resolveToPsiElement(): PsiElement? =
-        endpoint.target.takeIf { it.isValid }
+        target.takeIf { it.isValid }
 }

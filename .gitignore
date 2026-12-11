@@ -6,3 +6,4 @@ out/
 .intellijPlatform/
 *.iml
 .DS_Store
+examples/smoke/node_modules/

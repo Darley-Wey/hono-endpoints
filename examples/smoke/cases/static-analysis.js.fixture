@@ -1,0 +1,18 @@
+import { Hono } from 'hono'
+
+const app = new Hono()
+const handler = (c) => c.text('ok')
+if (typeof app.head === 'function') {
+  app.head('/explicit-head', handler)
+}
+
+const dynamic = '/dynamic'
+app.get(dynamic, handler)
+app.all('/any-method', handler)
+app.on('GET', '/on-method', handler)
+app.mount('/external', () => new Response('external'))
+
+function shadowed(Hono) {
+  new Hono().get('/not-hono', handler)
+}
+shadowed(Map)

@@ -9,6 +9,7 @@ import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.ui.Messages
 import com.intellij.util.concurrency.AppExecutorUtil
+import io.github.darleywey.honoendpoints.HonoBundle.message
 import io.github.darleywey.honoendpoints.framework.HonoSymbols
 import java.awt.datatransfer.StringSelection
 
@@ -29,7 +30,7 @@ class CopyHonoFileDiagnosticsAction : DumbAwareAction() {
             .expireWhen { !file.isValid }
             .finishOnUiThread(ModalityState.defaultModalityState()) { report ->
                 CopyPasteManager.getInstance().setContents(StringSelection(report))
-                Messages.showInfoMessage(project, "File diagnostics copied to clipboard.", "Hono Endpoints")
+                Messages.showInfoMessage(project, message("diagnostics.copied"), "Hono Endpoints")
             }
             .submit(AppExecutorUtil.getAppExecutorService())
     }

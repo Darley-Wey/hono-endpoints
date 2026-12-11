@@ -10,13 +10,13 @@ import io.github.darleywey.honoendpoints.model.HonoEndpoint
 internal object HonoEndpointDocumentation {
     private val ENDPOINT_METHOD = Key.create<Boolean>("hono.documentation.endpoint.method")
 
-    fun element(endpoint: HonoEndpoint): PsiElement =
-        (endpoint.source as? JSCallExpression)?.methodExpression as? JSReferenceExpression
-            ?: endpoint.source
+    fun documentationElement(endpoint: HonoEndpoint): PsiElement = documentationElement(endpoint.source)
 
     /** Mark only references supplied to documentation, without resolving or retaining PSI. */
-    fun documentationElement(endpoint: HonoEndpoint): PsiElement = element(endpoint).also {
-        if (it is JSReferenceExpression) it.putUserData(ENDPOINT_METHOD, true)
+    fun documentationElement(source: PsiElement): PsiElement {
+        val element = (source as? JSCallExpression)?.methodExpression as? JSReferenceExpression ?: source
+        if (element is JSReferenceExpression) element.putUserData(ENDPOINT_METHOD, true)
+        return element
     }
 
     fun isDocumentationMethod(element: PsiElement): Boolean =

@@ -3,6 +3,13 @@ package io.github.darleywey.honoendpoints.framework
 import junit.framework.TestCase
 
 class HonoPathTest : TestCase() {
+    fun testMasksOnlyWholePathSegmentsAcrossDistinctUrls() {
+        assertEquals("/a/items/", HonoPath.commonPathMasked(listOf("/a/items/", "/a/items/")))
+        assertEquals("/.../items/:id", HonoPath.commonPathMasked(listOf("/api/v1/items/:id", "/api/v2/items/:id")))
+        assertEquals("/.../info", HonoPath.commonPathMasked(listOf("/api/ticket/info", "/api/eticket/info")))
+        assertEquals("/.../", HonoPath.commonPathMasked(listOf("/api/ticket", "/api/eticket")))
+    }
+
     fun testMergesRootAndChild() {
         assertEquals("/users", HonoPath.merge("/", "/users"))
         assertEquals("/users", HonoPath.merge("/", "users"))

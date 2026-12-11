@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
@@ -6,6 +7,14 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     kotlin("jvm")
     id("org.jetbrains.intellij.platform")
+}
+
+val smokeSources = layout.projectDirectory.dir("examples/smoke")
+val smokeManifest = JsonSlurper().parseText(providers.fileContents(smokeSources.file("package.json")).asText.get()) as Map<*, *>
+val smokeHonoVersion = (smokeManifest["dependencies"] as Map<*, *>)["hono"] as String
+val smokeHono = configurations.create("smokeHono") {
+    isCanBeConsumed = false
+    isTransitive = false
 }
 
 group = "io.github.darleywey"
@@ -27,10 +36,26 @@ dependencies {
             webstorm("2026.2.0.1")
         }
         bundledPlugin("JavaScript")
+        testBundledPlugin("com.intellij.zh")
         testFramework(TestFrameworkType.Platform)
     }
 
     testImplementation("junit:junit:4.13.2")
+    // The Maven Central sources archive contains the original npm distribution, including its TS declarations.
+    add(smokeHono.name, "org.mvnpm:hono:$smokeHonoVersion:sources@jar")
+}
+
+val smokeProject = layout.buildDirectory.dir("test-projects/smoke")
+val prepareSmokeExample = tasks.register<Sync>("prepareSmokeExample") {
+    into(smokeProject)
+    from(smokeSources) {
+        include("app.ts", "app.cjs", "routes/**", "cases/**", "package.json", "expected-routes.json", "requests.http")
+    }
+    from(zipTree(smokeHono.elements.map { it.single().asFile })) {
+        include("package/**")
+        eachFile { path = "node_modules/hono/" + path.removePrefix("package/") }
+        includeEmptyDirs = false
+    }
 }
 
 intellijPlatform {
@@ -86,5 +111,8 @@ tasks {
 
     test {
         useJUnit()
+        dependsOn(prepareSmokeExample)
+        inputs.dir(smokeProject).withPathSensitivity(PathSensitivity.RELATIVE)
+        systemProperty("hono.smoke.project", smokeProject.get().asFile.absolutePath)
     }
 }

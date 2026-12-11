@@ -43,6 +43,7 @@ import com.intellij.openapi.ui.TestDialogManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.registry.Registry
 import com.intellij.openapi.vfs.VfsUtilCore
+import com.intellij.platform.backend.documentation.AsyncDocumentation
 import com.intellij.platform.backend.documentation.DocumentationData
 import com.intellij.platform.backend.documentation.DocumentationTarget
 import com.intellij.psi.PsiDocumentManager
@@ -333,7 +334,9 @@ class SmokeExampleIntegrationTest : BasePlatformTestCase() {
 
     @Suppress("DEPRECATION")
     private fun render(target: DocumentationTarget): String = runBlocking {
-        blockingContext { (target.computeDocumentation() as DocumentationData).html }
+        val result = blockingContext { target.computeDocumentation() }
+        val completed = if (result is AsyncDocumentation) result.supplier() else result
+        (completed as DocumentationData).html
     }
 
     fun testGutterActionsUseTheSelectedMountAndFindItsHttpUsage() {

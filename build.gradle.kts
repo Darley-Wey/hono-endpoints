@@ -1,5 +1,6 @@
 import groovy.json.JsonSlurper
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.gradle.jvm.tasks.Jar
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -33,7 +34,7 @@ dependencies {
         if (localIdePath.isPresent) {
             local(localIdePath.get())
         } else {
-            webstorm("2026.2.0.1")
+            webstorm(providers.gradleProperty("platformVersion").getOrElse("2026.2.0.1"))
         }
         bundledPlugin("JavaScript")
         testBundledPlugin("com.intellij.zh")
@@ -89,11 +90,12 @@ intellijPlatform {
         ides {
             create(IntelliJPlatformType.WebStorm, "2026.2.2")
         }
-        // Keep API status notices in the report without treating them as incompatibility.
+        // Marketplace rejects internal API usage; enforce the same boundary in CI.
         failureLevel.set(listOf(
             VerifyPluginTask.FailureLevel.COMPATIBILITY_WARNINGS,
             VerifyPluginTask.FailureLevel.COMPATIBILITY_PROBLEMS,
             VerifyPluginTask.FailureLevel.OVERRIDE_ONLY_API_USAGES,
+            VerifyPluginTask.FailureLevel.INTERNAL_API_USAGES,
             VerifyPluginTask.FailureLevel.NON_EXTENDABLE_API_USAGES,
             VerifyPluginTask.FailureLevel.PLUGIN_STRUCTURE_WARNINGS,
             VerifyPluginTask.FailureLevel.MISSING_DEPENDENCIES,
@@ -103,6 +105,10 @@ intellijPlatform {
 }
 
 tasks {
+    withType<Jar>().configureEach {
+        manifest.attributes["Implementation-Version"] = project.version.toString()
+    }
+
     publishPlugin {
         providers.gradleProperty("releaseArchive").orNull?.let {
             archiveFile.set(layout.projectDirectory.file(it))

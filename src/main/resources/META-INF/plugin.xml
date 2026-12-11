@@ -20,6 +20,7 @@
         <referencesSearch implementation="io.github.darleywey.honoendpoints.gutter.HonoPathUsageSearcher"/>
         <findUsagesHandlerFactory implementation="io.github.darleywey.honoendpoints.gutter.HonoPathUsagesHandlerFactory"/>
         <platform.backend.documentation.psiTargetProvider order="first" implementation="io.github.darleywey.honoendpoints.endpoints.HonoMethodDocumentationTargetProvider"/>
+        <platform.backend.documentation.linkHandler implementation="io.github.darleywey.honoendpoints.endpoints.HonoDocumentationLinkHandler"/>
     </extensions>
 
     <actions>

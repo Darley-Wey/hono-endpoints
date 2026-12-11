@@ -1,4 +1,5 @@
 import groovy.json.JsonSlurper
+import org.jetbrains.changelog.Changelog
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.gradle.jvm.tasks.Jar
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
@@ -8,6 +9,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     kotlin("jvm")
     id("org.jetbrains.intellij.platform")
+    id("org.jetbrains.changelog")
 }
 
 val smokeSources = layout.projectDirectory.dir("examples/smoke")
@@ -59,6 +61,11 @@ val prepareSmokeExample = tasks.register<Sync>("prepareSmokeExample") {
     }
 }
 
+changelog {
+    groups.empty()
+    repositoryUrl = "https://github.com/Darley-Wey/hono-endpoints"
+}
+
 intellijPlatform {
     publishing {
         token = providers.environmentVariable("PUBLISH_TOKEN")
@@ -74,6 +81,18 @@ intellijPlatform {
             Discover Hono HTTP routes, navigate to source declarations, generate HTTP Client requests,
             and provide OpenAPI, native JavaScript/TypeScript documentation, and client examples.
         """.trimIndent()
+
+        val changelog = project.changelog
+        changeNotes = providers.gradleProperty("pluginVersion").map { pluginVersion ->
+            with(changelog) {
+                renderItem(
+                    (getOrNull(pluginVersion) ?: getUnreleased())
+                        .withHeader(false)
+                        .withEmptySections(false),
+                    Changelog.OutputType.HTML,
+                )
+            }
+        }
 
         ideaVersion {
             sinceBuild = "262"

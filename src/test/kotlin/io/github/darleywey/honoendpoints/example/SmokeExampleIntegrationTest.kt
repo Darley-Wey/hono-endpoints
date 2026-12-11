@@ -65,7 +65,8 @@ import io.github.darleywey.honoendpoints.gutter.HonoParentCodeVisionProvider
 import io.github.darleywey.honoendpoints.gutter.actionData
 import io.github.darleywey.honoendpoints.gutter.actions
 import io.github.darleywey.honoendpoints.gutter.honoUsageTarget
-import io.github.darleywey.honoendpoints.gutter.parentNavigator
+import io.github.darleywey.honoendpoints.gutter.parentNavigationItems
+import io.github.darleywey.honoendpoints.gutter.parentNavigationPopup
 import io.github.darleywey.honoendpoints.model.HonoEndpointGroup
 import kotlinx.coroutines.runBlocking
 import java.awt.datatransfer.DataFlavor
@@ -343,8 +344,8 @@ class SmokeExampleIntegrationTest : BasePlatformTestCase() {
         val marker = myFixture.findAllGutters().filterIsInstance<LineMarkerGutterIconRenderer<*>>()
             .single { it.lineMarkerInfo.element == ref.referenceNameElement && it.tooltipText == HonoBundle.message("navigation.endpoint.tooltip") }
         val context = HonoGutterContext.forAnchor(marker.lineMarkerInfo.element!!)!!
-        assertEquals(listOf("'/items'", "'/mirror'"), context.paths.parents.map { it.text })
-        assertTrue(context.paths.parents.all { it.containingFile.virtualFile == myFixture.findFileInTempDir("app.ts") })
+        assertEquals(listOf("'/items'", "'/mirror'"), context.paths.parents.map { it.element.text })
+        assertTrue(context.paths.parents.all { it.element.containingFile.virtualFile == myFixture.findFileInTempDir("app.ts") })
         val editor = myFixture.editor
         val actions = context.actions(editor).getChildren(null)
         val copy = actions.single { it.templateText == HonoBundle.message("navigation.copy.path", "/.../") } as DefaultActionGroup
@@ -412,7 +413,7 @@ class SmokeExampleIntegrationTest : BasePlatformTestCase() {
         val route = inventory.endpoints.single { it.method == "GET" && it.path == "/mirror/:id" }
         val method = provider.getDocumentationElement(inventory, route) as JSReferenceExpression
         val targets = HonoGutterContext.forAnchor(method.referenceNameElement!!)!!.paths.parents
-        val popup = parentNavigator(targets).createPopup(project, HonoBundle.message("navigation.parent.chooser"))
+        val popup = parentNavigationPopup(parentNavigationItems(targets), HonoBundle.message("navigation.parent.chooser"))
         try {
             val list = requireNotNull(UIUtil.findComponentOfType(popup.content, JList::class.java))
             val rows = (0 until list.model.size).map { list.model.getElementAt(it) as ItemWithPresentation }
@@ -420,16 +421,19 @@ class SmokeExampleIntegrationTest : BasePlatformTestCase() {
                 rows.associate { it.presentation.presentableText to it.dereference()?.text })
             list.selectedIndex = rows.indexOfFirst { it.presentation.presentableText == "/mirror/:id" }
             val selected = list.selectedValue as ItemWithPresentation
-            assertTrue(EditSourceUtil.navigateToPsiElement(requireNotNull(selected.dereference())))
             val app = myFixture.findFileInTempDir("app.ts")!!
             val doc = FileDocumentManager.getInstance().getDocument(app)!!
+            WriteCommandAction.runWriteCommandAction(project) { doc.insertString(0, "// parent mount moved\n") }
+            PsiDocumentManager.getInstance(project).commitDocument(doc)
+            assertEquals(doc.text.indexOf("'/mirror'"), selected.dereference()?.textOffset)
+            popup.closeOk(null)
             PlatformTestUtil.waitWithEventsDispatching("Expected the selected /mirror mount in app.ts", {
                 FileEditorManager.getInstance(project).selectedTextEditor?.let {
                     it.document == doc && it.caretModel.offset == doc.text.indexOf("'/mirror'")
                 } == true
             }, 10)
         } finally {
-            Disposer.dispose(popup)
+            if (!popup.isDisposed) Disposer.dispose(popup)
         }
     }
 

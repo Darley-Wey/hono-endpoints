@@ -35,7 +35,7 @@ class HonoGutterNavigationTest : BasePlatformTestCase() {
         assertEquals(paths, graph.endpoints.filter { it.method == "GET" }.map { it.path }.toSet())
         assertEquals(paths, health.paths.fullPaths.toSet())
         assertEquals(paths, health.urlTargets.keys)
-        val parents = health.paths.parents.associate { it.fullPath to it.textOffset }
+        val parents = health.paths.parents.associate { it.fullPath to it.element.textOffset }
         assertEquals(file.text.indexOf("app ="), parents["/health"])
         assertEquals(file.text.indexOf("'/copy'"), parents["/copy/health"])
         assertEquals(file.text.indexOf("'/second'"), parents["/second/health"])
@@ -112,9 +112,9 @@ class HonoGutterNavigationTest : BasePlatformTestCase() {
         IndexingTestUtil.waitUntilIndexesAreReady(project)
         val context = contextAt(child, "get(")
         val parents = context.paths.parents
-        assertEquals(listOf("'/v1'", "'/v2'"), parents.map { it.text })
-        assertEquals(parents.map { parent.text.indexOf(it.text) }, parents.map { it.textOffset })
-        assertTrue(parents.all { it.containingFile == parent })
+        assertEquals(listOf("'/v1'", "'/v2'"), parents.map { it.element.text })
+        assertEquals(parents.map { parent.text.indexOf(it.element.text) }, parents.map { it.element.textOffset })
+        assertTrue(parents.all { it.element.containingFile == parent })
         val urls = EndpointsProvider.URL_TARGET_INFO.getData(context.actionData(myFixture.editor))!!.toList()
         assertEquals(listOf("/api/v1/items/:id", "/api/v2/items/:id"), urls.map { it.path.getPresentation() })
         assertTrue(urls.all { it.methods == setOf("GET") })
@@ -142,7 +142,7 @@ class HonoGutterNavigationTest : BasePlatformTestCase() {
         WriteCommandAction.runWriteCommandAction(project) { doc.setText(parent.text.replace("'/v2'", "'/new'")) }
         PsiDocumentManager.getInstance(project).commitAllDocuments()
         val updated = contextAt(child, "Hono()")
-        assertEquals(setOf("'/v1'", "'/new'"), updated.paths.parents.map { it.text }.toSet())
+        assertEquals(setOf("'/v1'", "'/new'"), updated.paths.parents.map { it.element.text }.toSet())
         assertEquals(setOf("/api/v1", "/api/new"), updated.paths.fullPaths.toSet())
         assertEmpty(updated.urlTargets.values)
     }
@@ -162,11 +162,14 @@ class HonoGutterNavigationTest : BasePlatformTestCase() {
         val paths = contextAt(file, "get(").paths
         val targets = paths.parents
         assertEquals(listOf("/a/shared/item", "/b/shared/item", "/mirror/item", "/mirror/item"), targets.map { it.fullPath })
-        assertEquals(listOf("'/shared'", "'/shared'", "'/mirror'", "'/mirror'"), targets.map { it.text })
+        assertEquals(listOf("'/shared'", "'/shared'", "'/mirror'", "'/mirror'"), targets.map { it.element.text })
         assertSame(targets[0].element, targets[1].element)
-        assertTrue(targets[2].textOffset != targets[3].textOffset)
+        assertTrue(targets[2].element.textOffset != targets[3].element.textOffset)
         assertEquals("▾ /.../item", paths.inlayText)
-        assertEquals(targets, parentNavigator(targets).supplier.get().toList())
+        val items = parentNavigationItems(targets)
+        assertEquals(targets.map { it.fullPath }, items.map { it.presentation.presentableText })
+        assertEquals(targets.map { it.element }, items.map { it.dereference() })
+        assertSize(1, parentNavigationItems(targets.take(2)))
     }
 
     fun testTypedAndParenthesizedInlineRouterChains() {
@@ -198,7 +201,7 @@ class HonoGutterNavigationTest : BasePlatformTestCase() {
         val mount = contextAt(file, "route('/api'")
         assertEquals(listOf("/api"), mount.paths.fullPaths)
         assertEmpty(mount.urlTargets.values)
-        assertEquals(file.text.indexOf("api ="), mount.paths.parents.single().textOffset)
+        assertEquals(file.text.indexOf("api ="), mount.paths.parents.single().element.textOffset)
         assertEquals(listOf("/api/v2/first"), contextAt(file, "get('/first'").paths.fullPaths)
         assertEquals(listOf("/api/v2/second"), contextAt(file, "post('/second'").paths.fullPaths)
     }
@@ -217,7 +220,7 @@ class HonoGutterNavigationTest : BasePlatformTestCase() {
         for ((method, prefix) in listOf("get(" to "/v1", "post(" to "/v2")) {
             val target = contextAt(file, method).paths.parents.single()
             assertEquals("/api$prefix/item", target.fullPath)
-            assertEquals(file.text.indexOf("'$prefix'"), target.textOffset)
+            assertEquals(file.text.indexOf("'$prefix'"), target.element.textOffset)
         }
         val editor = myFixture.editor
         val hints = HonoParentCodeVisionProvider().computeForEditor(editor, file)
@@ -246,8 +249,8 @@ class HonoGutterNavigationTest : BasePlatformTestCase() {
         assertEquals(listOf("/child"), context.paths.fullPaths)
         assertEmpty(context.urlTargets.values)
         val target = context.paths.parents.single()
-        assertSame(parent, target.containingFile)
-        assertEquals(parent.text.indexOf("'/child'"), target.textOffset)
+        assertSame(parent, target.element.containingFile)
+        assertEquals(parent.text.indexOf("'/child'"), target.element.textOffset)
         assertEquals(listOf("Find Usages", "Show All Endpoints of ${module.name}",
             "Go to Parent Context", "Copy /child to Clipboard"),
             context.actions(myFixture.editor).getChildren(null).map { it.templateText })
@@ -264,7 +267,7 @@ class HonoGutterNavigationTest : BasePlatformTestCase() {
         IndexingTestUtil.waitUntilIndexesAreReady(project)
         val endpoint = contextAt(file, "get(")
         assertEquals("/late/details", endpoint.paths.fullPaths.single())
-        assertEquals("'/late'", endpoint.paths.parents.single().text)
+        assertEquals("'/late'", endpoint.paths.parents.single().element.text)
         assertSize(2, contextAt(file, "Hono()").paths.parents)
     }
 

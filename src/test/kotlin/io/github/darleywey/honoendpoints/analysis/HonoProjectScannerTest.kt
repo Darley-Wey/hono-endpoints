@@ -286,6 +286,44 @@ class HonoProjectScannerTest : BasePlatformTestCase() {
         assertEquals(listOf("POST /api/items"), describe(HonoProjectScanner.scanFile(file)))
     }
 
+    fun testTestPathConventionsMatchOnlyConfiguredPatterns() {
+        val ignored = listOf(
+            "app.test.ts",
+            "src/users.spec.mts",
+            "src/users.integration.test.js",
+            "runtime.test.mjs",
+            "App.Test.TSX",
+            "__tests__/app.ts",
+            "src/routes/__tests__/users.ts",
+            "test/app.ts",
+            "test/helpers/server.ts",
+            "tests/app.ts",
+            "tests/integration/users.ts",
+            "Tests/App.ts",
+        )
+        for (path in ignored) {
+            assertTrue("Expected test path to be excluded: $path", HonoProjectScanner.isTestPath(path))
+        }
+        val kept = listOf(
+            "",
+            "README",
+            "app.ts",
+            "src/app.ts",
+            "src/test.ts",
+            "src/spec.ts",
+            "src/attest.ts",
+            "src/inspect.ts",
+            "src/routes/test/index.ts",
+            "src/routes/tests/index.ts",
+            "testing/app.ts",
+            "test-utils/app.ts",
+            "vitest.config.ts",
+        )
+        for (path in kept) {
+            assertFalse("Expected source path to be kept: $path", HonoProjectScanner.isTestPath(path))
+        }
+    }
+
     private fun assertRoutes(source: String, vararg expected: String) {
         val file = myFixture.configureByText("app.ts", source)
         assertEquals(expected.toList(), describe(HonoProjectScanner.scanFile(file)))

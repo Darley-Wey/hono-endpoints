@@ -45,7 +45,7 @@ Native [Hono](https://hono.dev/) framework support for the JetBrains **Endpoints
 ### Performance & Indexing Scope
 
 - Caches project route and mount graphs until PSI, project roots, VFS file structure, or indexing state changes, and defers analysis during dumb mode (indexing).
-- Scans project content files while excluding `node_modules`, dependency-only roots, and explicitly excluded directories, without rejecting project files that also belong to TypeScript library roots.
+- Scans project content files while excluding `node_modules`, dependency-only roots, explicitly excluded directories, and test sources (IDE-marked Test Sources roots, `*.test.*`, `*.spec.*`, `__tests__/`, and top-level `test/` and `tests/` directories), without rejecting project files that also belong to TypeScript library roots.
 
 ## Supported Syntax Example
 

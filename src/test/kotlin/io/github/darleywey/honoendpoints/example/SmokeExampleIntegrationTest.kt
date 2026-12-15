@@ -258,6 +258,7 @@ class SmokeExampleIntegrationTest : BasePlatformTestCase() {
     }
 
     fun testRegisteredEndpointsMatchTheRuntimeContractAndNavigateToSource() {
+        assertNotNull(myFixture.findFileInTempDir("runtime.test.mjs"))
         val contract = JsonParser.parseString(VfsUtilCore.loadText(myFixture.findFileInTempDir("expected-routes.json")!!)).asJsonObject
         assertEquals(EndpointsProvider.Status.AVAILABLE, provider.getStatus(project))
         val groups = provider.getEndpointGroups(project, ExternalEndpointsFilter).toList()

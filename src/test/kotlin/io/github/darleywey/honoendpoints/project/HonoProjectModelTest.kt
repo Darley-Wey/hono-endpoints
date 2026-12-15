@@ -5,6 +5,7 @@ import com.intellij.microservices.endpoints.ExternalEndpointsFilter
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.roots.ProjectRootManager
+import com.intellij.openapi.roots.TestSourcesFilter
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
 import com.intellij.testFramework.DumbModeTestUtils
@@ -63,6 +64,43 @@ class HonoProjectModelTest : BasePlatformTestCase() {
         }
         IndexingTestUtil.waitUntilIndexesAreReady(project)
         assertSize(1, HonoProjectModel.endpointGroups(project))
+    }
+
+    fun testTestFilesDirectoriesAndTestSourceRootsAreExcluded() {
+        val kept = listOf(
+            myFixture.addFileToProject("src/app.ts", SOURCE),
+            myFixture.addFileToProject("src/routes/test/index.ts", SOURCE),
+            myFixture.addFileToProject("src/routes/tests/index.ts", SOURCE),
+        )
+        myFixture.addFileToProject("src/app.test.ts", SOURCE)
+        myFixture.addFileToProject("src/app.spec.mts", SOURCE)
+        myFixture.addFileToProject("src/__tests__/app.ts", SOURCE)
+        myFixture.addFileToProject("test/helper.ts", SOURCE)
+        myFixture.addFileToProject("tests/helper.ts", SOURCE)
+        val marked = myFixture.addFileToProject("custom/suite.ts", SOURCE)
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        assertEquals(
+            (kept + marked).map { it.virtualFile }.toSet(),
+            HonoProjectModel.endpointGroups(project).map { it.file.virtualFile }.toSet(),
+        )
+
+        val directory = marked.virtualFile.parent
+        PsiTestUtil.addSourceRoot(module, directory, true)
+        try {
+            IndexingTestUtil.waitUntilIndexesAreReady(project)
+            assertTrue(TestSourcesFilter.isTestSources(marked.virtualFile, project))
+            assertEquals(
+                kept.map { it.virtualFile }.toSet(),
+                HonoProjectModel.endpointGroups(project).map { it.file.virtualFile }.toSet(),
+            )
+        } finally {
+            PsiTestUtil.removeSourceRoot(module, directory)
+        }
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        assertEquals(
+            (kept + marked).map { it.virtualFile }.toSet(),
+            HonoProjectModel.endpointGroups(project).map { it.file.virtualFile }.toSet(),
+        )
     }
 
     fun testManifestProbeFindsNestedWorkspaceAndHandlesUnsavedEdits() {

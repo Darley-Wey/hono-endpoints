@@ -271,6 +271,52 @@ class HonoGutterNavigationTest : BasePlatformTestCase() {
         assertSize(2, contextAt(file, "Hono()").paths.parents)
     }
 
+    fun testTestMountsDoNotShowInEditorOrPolluteProductionRoutes() {
+        val users = myFixture.addFileToProject("src/users.ts", """
+            import { Hono } from 'hono'
+            export const users = new Hono().get('/:id', handler)
+        """.trimIndent())
+        val app = myFixture.addFileToProject("src/app.ts", """
+            import { Hono } from 'hono'
+            import { users } from './users.js'
+            export const app = new Hono().route('/api/users', users)
+        """.trimIndent())
+        val unitTest = myFixture.addFileToProject("src/users.test.ts", """
+            import { Hono } from 'hono'
+            import { users } from './users.js'
+            new Hono().route('/api/users', users)
+            new Hono().route('/', users)
+            new Hono().get('/fake', handler)
+        """.trimIndent())
+        val dirTest = myFixture.addFileToProject("test/setup.ts", """
+            import { Hono } from 'hono'
+            import { users } from '../src/users.js'
+            new Hono().route('/test-users', users)
+        """.trimIndent())
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+
+        myFixture.configureFromExistingVirtualFile(users.virtualFile)
+        // Exercise Code Vision (mounts) before querying the route graph and endpoint groups.
+        val hints = HonoParentCodeVisionProvider().computeForEditor(myFixture.editor, users)
+            .associate { (range, entry) -> range.substring(users.text) to (entry as ClickableTextCodeVisionEntry).text }
+        assertEquals(mapOf("'/:id'" to "/api/users/:id"), hints)
+        val context = contextAt(users, "get(")
+        assertEquals(listOf("/api/users/:id"), context.paths.fullPaths)
+        assertSame(app, context.paths.parents.single().element.containingFile)
+        val endpoints = HonoProjectModel.endpointGroups(project).associate { group ->
+            group.file.virtualFile to group.endpoints.map { "${it.method} ${it.path}" }
+        }
+        assertEquals(mapOf(users.virtualFile to listOf("GET /api/users/:id")), endpoints)
+
+        for (testFile in listOf(unitTest, dirTest)) {
+            myFixture.configureFromExistingVirtualFile(testFile.virtualFile)
+            val markers = myFixture.findAllGutters().filterIsInstance<LineMarkerGutterIconRenderer<*>>()
+                .filter { it.tooltipText in setOf("Hono router actions", "Hono endpoint actions") }
+            assertEmpty(testFile.virtualFile.path, markers)
+            assertEmpty(testFile.virtualFile.path, HonoParentCodeVisionProvider().computeForEditor(myFixture.editor, testFile))
+        }
+    }
+
     private fun contextAt(file: PsiFile, text: String): HonoGutterContext =
         HonoGutterContext.forAnchor(file.findElementAt(file.text.indexOf(text))!!)!!
 }

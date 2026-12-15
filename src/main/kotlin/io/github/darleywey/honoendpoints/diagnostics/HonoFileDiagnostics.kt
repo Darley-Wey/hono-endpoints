@@ -33,6 +33,7 @@ internal object HonoFileDiagnostics {
             appendLine("File type: ${file.fileType.name}")
             appendLine("In project content: ${index.isInContent(file)}")
             appendLine("Excluded: ${index.isExcluded(file)}")
+            appendLine("Test file: ${HonoProjectScanner.isTestFile(project, file, index)}")
             appendLine("Library classes: ${index.isInLibraryClasses(file)}")
             appendLine("Library sources: ${index.isInLibrarySource(file)}")
             appendLine("Content scope contains file: ${scope.contains(file)}")

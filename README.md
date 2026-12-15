@@ -44,8 +44,8 @@ Native [Hono](https://hono.dev/) framework support for the JetBrains **Endpoints
 
 ### Performance & Indexing Scope
 
-- Caches project route and mount graphs until PSI, project roots, VFS file structure, or indexing state changes, and defers analysis during dumb mode (indexing).
-- Scans project content files while excluding `node_modules`, dependency-only roots, and explicitly excluded directories, without rejecting project files that also belong to TypeScript library roots.
+- Indexes single-file Hono route candidates with a persistent `FileBasedIndex` so project scans only inspect indexed hits; caches a single shared route and mount graph across Endpoints, gutter, and Code Vision until JavaScript/TypeScript PSI, JavaScript/TypeScript or module-resolution config VFS content (`tsconfig*.json`, `jsconfig*.json`, `package.json`), project roots, VFS structure, or indexing state changes, and defers analysis during dumb mode.
+- Scans project content files while excluding `node_modules`, dependency-only roots, explicitly excluded directories, and test sources (IDE-marked Test Sources roots, `*.test.*`, `*.spec.*`, `__tests__/`, and top-level `test/` and `tests/` directories), without rejecting project files that also belong to TypeScript library roots.
 
 ## Supported Syntax Example
 
@@ -76,7 +76,7 @@ legacy.get('/health', checkHealth)
 - **Static route graph**: Analysis models Hono's static routing structure rather than executing code. `.route(prefix, child)` copies the child's routes registered up to that call and does not apply the child prefix to later parent routes. `.basePath()` creates a prefixed view sharing the same route table, so only subsequent registrations on that view inherit the prefix.
 - **Unresolved patterns**: Dynamic prefixes, unresolved router references, external `mount()`, `all()` / `on()` expansion, constant path expression evaluation, and validator/schema metadata (such as `zValidator`) are not yet implemented and remain unresolved rather than guessed.
 - **Documentation behavior**: Each Endpoints documentation target uses public IntelliJ Platform documentation APIs with PSI smart pointers and cancellable read actions to resolve the route's HTTP method reference with its own call-site context. Pending requests follow source edits and become invalid when deleted; normal editor hover requests remain with the IDE.
-- **Project-wide caching**: Cache invalidation is currently project-wide; file-level incremental analysis is planned for a future milestone.
+- **Graph assembly**: Per-file candidate extraction is persisted incrementally by `FileBasedIndex`, while cross-file route graph assembly is still cached at project granularity on JavaScript/TypeScript PSI or VFS changes. Unsaved in-memory edits limited to `tsconfig*.json`, `jsconfig*.json`, or `package.json` do not invalidate the cached graph until saved (or updated on disk) or until a JavaScript/TypeScript file, project root, VFS structure, or index state changes.
 
 ## Troubleshooting Missing Routes
 

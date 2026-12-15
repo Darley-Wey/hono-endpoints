@@ -8,9 +8,11 @@ import com.intellij.lang.ecmascript6.psi.ES6ImportSpecifier
 import com.intellij.lang.ecmascript6.psi.ES6ImportedBinding
 import com.intellij.lang.javascript.frameworks.commonjs.CommonJSUtil
 import com.intellij.lang.javascript.psi.JSAssignmentExpression
+import com.intellij.lang.javascript.psi.JSBlockStatement
 import com.intellij.lang.javascript.psi.JSCallExpression
 import com.intellij.lang.javascript.psi.JSDefinitionExpression
 import com.intellij.lang.javascript.psi.JSExpression
+import com.intellij.lang.javascript.psi.JSFunction
 import com.intellij.lang.javascript.psi.JSLiteralExpression
 import com.intellij.lang.javascript.psi.JSNewExpression
 import com.intellij.lang.javascript.psi.JSParenthesizedExpression
@@ -18,6 +20,7 @@ import com.intellij.lang.javascript.psi.JSReferenceExpression
 import com.intellij.lang.javascript.psi.JSVariable
 import com.intellij.lang.javascript.psi.ecmal4.JSAttributeList
 import com.intellij.lang.javascript.psi.ecmal4.JSAttributeListOwner
+import com.intellij.lang.javascript.psi.ecmal4.JSClass
 import com.intellij.openapi.progress.ProgressManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
@@ -236,6 +239,11 @@ internal class HonoRouterResolver {
                 view(assignment.expression)?.let { return it }
                 followBinding(assignment.namedElement)?.let { return it }
             }
+            PsiTreeUtil.findChildrenOfType(psiFile, ES6ExportSpecifier::class.java).forEach { specifier ->
+                if (specifier.declaredName == "default") {
+                    followExportSpecifier(specifier)?.let { return it }
+                }
+            }
             return findCommonJsDefault(psiFile)
         }
         PsiTreeUtil.findChildrenOfType(psiFile, JSVariable::class.java).forEach { variable ->
@@ -249,15 +257,6 @@ internal class HonoRouterResolver {
             }
         }
         return null
-    }
-
-    private fun isModuleExport(element: PsiElement): Boolean {
-        generateSequence(element) { it.parent }.takeWhile { it !is PsiFile }.forEach { current ->
-            if (current is ES6ExportDeclaration || current is ES6ExportDefaultAssignment) return true
-            val attributes = (current as? JSAttributeListOwner)?.attributeList
-            if (attributes?.hasModifier(JSAttributeList.ModifierType.EXPORT) == true) return true
-        }
-        return false
     }
 
     private fun findCommonJsDefault(file: PsiFile): HonoRouterView? {
@@ -274,4 +273,15 @@ internal class HonoRouterResolver {
         }
         return null
     }
+}
+
+internal fun isModuleExport(element: PsiElement): Boolean {
+    generateSequence(element) { it.parent }
+        .takeWhile { it !is PsiFile && it !is JSFunction && it !is JSBlockStatement && it !is JSClass }
+        .forEach { current ->
+            if (current is ES6ExportDeclaration || current is ES6ExportDefaultAssignment) return true
+            val attributes = (current as? JSAttributeListOwner)?.attributeList
+            if (attributes?.hasModifier(JSAttributeList.ModifierType.EXPORT) == true) return true
+        }
+    return false
 }

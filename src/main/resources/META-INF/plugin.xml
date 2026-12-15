@@ -13,6 +13,7 @@
     <depends>com.intellij.modules.microservices</depends>
 
     <extensions defaultExtensionNs="com.intellij">
+        <fileBasedIndex implementation="io.github.darleywey.honoendpoints.analysis.HonoRouteIndex"/>
         <codeInsight.lineMarkerProvider language="JavaScript" implementationClass="io.github.darleywey.honoendpoints.gutter.HonoLineMarkerProvider"/>
         <codeInsight.daemonBoundCodeVisionProvider implementation="io.github.darleywey.honoendpoints.gutter.HonoParentCodeVisionProvider"/>
         <config.codeVisionGroupSettingProvider implementation="io.github.darleywey.honoendpoints.gutter.HonoParentCodeVisionSettings"/>

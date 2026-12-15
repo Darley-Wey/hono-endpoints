@@ -1,6 +1,7 @@
 package io.github.darleywey.honoendpoints.gutter
 
 import com.intellij.codeInsight.codeVision.ui.model.ClickableTextCodeVisionEntry
+import com.intellij.codeInsight.daemon.GutterIconNavigationHandler
 import com.intellij.codeInsight.daemon.LineMarkerInfo.LineMarkerGutterIconRenderer
 import com.intellij.icons.AllIcons
 import com.intellij.microservices.endpoints.EndpointsProvider
@@ -9,10 +10,13 @@ import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.psi.PsiDocumentManager
+import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
+import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.IndexingTestUtil
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.github.darleywey.honoendpoints.analysis.HonoRouterResolver
 import io.github.darleywey.honoendpoints.project.HonoProjectModel
 import java.awt.datatransfer.DataFlavor
 
@@ -314,6 +318,47 @@ class HonoGutterNavigationTest : BasePlatformTestCase() {
                 .filter { it.tooltipText in setOf("Hono router actions", "Hono endpoint actions") }
             assertEmpty(testFile.virtualFile.path, markers)
             assertEmpty(testFile.virtualFile.path, HonoParentCodeVisionProvider().computeForEditor(myFixture.editor, testFile))
+        }
+    }
+
+    fun testGutterSnapshotReusesCurrentStampAndInvalidatesOnCrossFileEdit() {
+        val child = myFixture.addFileToProject("src/child.ts", """
+            import { Hono } from 'hono'
+            export const child = new Hono().get('/items', handler)
+        """.trimIndent())
+        val app = myFixture.addFileToProject("src/app.ts", """
+            import { Hono } from 'hono'
+            import { child } from './child.js'
+            export const app = new Hono().route('/api', child)
+        """.trimIndent())
+        myFixture.configureFromExistingVirtualFile(child.virtualFile)
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        val marker = myFixture.findAllGutters().filterIsInstance<LineMarkerGutterIconRenderer<*>>()
+            .single { it.tooltipText == "Hono endpoint actions" }
+        val anchor = marker.lineMarkerInfo.element!!
+        val site = HonoRouterResolver().navigationSite(gutterCall(anchor)!!)!!
+        val snapshot = HonoGutterSnapshot.forSite(
+            HonoProjectModel.modificationStamp(project),
+            site,
+            HonoProjectModel.routeGraph(project),
+            module.name,
+        )
+        val menu = snapshot.resolveIfCurrent(project)
+        assertNotNull(menu)
+        assertEquals(listOf("/api/items"), menu!!.fullPaths)
+        assertEquals(setOf("GET"), menu.urlTargets.getValue("/api/items").methods)
+
+        val doc = PsiDocumentManager.getInstance(project).getDocument(app)!!
+        WriteCommandAction.runWriteCommandAction(project) { doc.setText(app.text.replace("'/api'", "'/v2'")) }
+        assertNull("Uncommitted cross-file edit must invalidate the snapshot fast path", snapshot.resolveIfCurrent(project))
+        PsiDocumentManager.getInstance(project).commitAllDocuments()
+        assertNull(snapshot.resolveIfCurrent(project))
+        assertEquals(listOf("/v2/items"), HonoGutterContext.forAnchor(anchor)!!.paths.fullPaths)
+
+        @Suppress("UNCHECKED_CAST")
+        val handler = marker.lineMarkerInfo.navigationHandler as GutterIconNavigationHandler<PsiElement>
+        DumbModeTestUtils.runInDumbModeSynchronously(project) {
+            handler.navigate(null, anchor)
         }
     }
 

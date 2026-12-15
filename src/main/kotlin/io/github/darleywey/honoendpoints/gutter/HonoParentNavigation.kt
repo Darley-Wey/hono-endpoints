@@ -7,6 +7,8 @@ import com.intellij.lang.javascript.psi.JSCallExpression
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.project.DumbModeBlockedFunctionality
+import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.util.IconLoader
 import com.intellij.platform.backend.presentation.TargetPresentation
@@ -49,8 +51,17 @@ internal fun parentNavigationPopup(items: List<ItemWithPresentation>, title: Str
         .setTitle(title)
         .createPopup()
 
+private object ParentNavigationCoalesceKey
+
 internal fun navigateToParentContext(editor: Editor, source: SmartPsiElementPointer<out JSCallExpression>) {
     val project = editor.project ?: return
+    if (DumbService.isDumb(project)) {
+        DumbService.getInstance(project).showDumbModeNotificationForFunctionality(
+            message("navigation.parent"),
+            DumbModeBlockedFunctionality.GotoTarget,
+        )
+        return
+    }
     // A different file can add, remove, or retarget a mount while the menu or hint is visible.
     ReadAction.nonBlocking<List<ItemWithPresentation>?> {
         val call = source.element ?: return@nonBlocking null
@@ -58,7 +69,8 @@ internal fun navigateToParentContext(editor: Editor, source: SmartPsiElementPoin
         val paths = HonoProjectModel.mounts(project).pathsFor(site)
         if (paths.fullPaths.isEmpty()) return@nonBlocking null
         parentNavigationItems(paths.parents)
-    }.withDocumentsCommitted(project)
+    }.coalesceBy(ParentNavigationCoalesceKey, editor)
+        .withDocumentsCommitted(project)
         .inSmartMode(project)
         .expireWith(project)
         .expireWhen { editor.isDisposed }

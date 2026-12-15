@@ -12,8 +12,10 @@ import com.intellij.psi.PsiManager
 import com.intellij.psi.search.FilenameIndex
 import com.intellij.psi.search.ProjectScope
 import com.intellij.psi.util.PsiTreeUtil
+import com.intellij.util.indexing.FileBasedIndex
 import io.github.darleywey.honoendpoints.analysis.HonoConstructorResolver
 import io.github.darleywey.honoendpoints.analysis.HonoProjectScanner
+import io.github.darleywey.honoendpoints.analysis.HonoRouteIndex
 import io.github.darleywey.honoendpoints.model.HonoEndpoint
 import io.github.darleywey.honoendpoints.project.HonoProjectModel
 import java.util.concurrent.CancellationException
@@ -34,6 +36,8 @@ internal object HonoFileDiagnostics {
             appendLine("In project content: ${index.isInContent(file)}")
             appendLine("Excluded: ${index.isExcluded(file)}")
             appendLine("Test file: ${HonoProjectScanner.isTestFile(project, file, index)}")
+            val routeIndexed = FileBasedIndex.getInstance().getFileData(HonoRouteIndex.NAME, file, project).isNotEmpty()
+            appendLine("Indexed by Hono route index: $routeIndexed")
             appendLine("Library classes: ${index.isInLibraryClasses(file)}")
             appendLine("Library sources: ${index.isInLibrarySource(file)}")
             appendLine("Content scope contains file: ${scope.contains(file)}")

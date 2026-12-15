@@ -1,45 +1,54 @@
 package io.github.darleywey.honoendpoints.project
 
+import com.intellij.lang.Language
+import com.intellij.lang.javascript.JavascriptLanguage
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.components.Service
 import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectRootModificationTracker
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.util.ModificationTracker
+import com.intellij.openapi.util.SimpleModificationTracker
 import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.openapi.vfs.newvfs.BulkFileListener
+import com.intellij.openapi.vfs.newvfs.events.VFileContentChangeEvent
+import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.psi.util.CachedValue
 import com.intellij.psi.util.CachedValueProvider
 import com.intellij.psi.util.CachedValuesManager
 import com.intellij.psi.util.PsiModificationTracker
 import io.github.darleywey.honoendpoints.analysis.HonoProjectScanner
+import io.github.darleywey.honoendpoints.framework.HonoSymbols
 import io.github.darleywey.honoendpoints.model.HonoEndpointGroup
 import io.github.darleywey.honoendpoints.model.HonoMountIndex
 import io.github.darleywey.honoendpoints.model.HonoRouteGraph
+import java.util.function.Predicate
 
 /** Project-level cache; the Endpoints adapter never scans PSI on its own. */
 object HonoProjectModel {
     private val ROUTES_KEY = Key.create<CachedValue<HonoRouteGraph>>("hono.routes.graph")
-    private val MOUNTS_KEY = Key.create<CachedValue<HonoMountIndex>>("hono.routes.mounts")
+    private val JS_LANGUAGE = Predicate<Language> { it.isKindOf(JavascriptLanguage) }
 
+    /** All returned trackers are lock-free, O(1), EDT-safe, and dumb-mode-safe. */
     fun invalidationTrackers(project: Project): Array<ModificationTracker> = arrayOf(
-        PsiModificationTracker.getInstance(project),
+        PsiModificationTracker.getInstance(project).forLanguages(JS_LANGUAGE),
+        project.getService(HonoSourceFileTracker::class.java),
         ProjectRootModificationTracker.getInstance(project),
         VirtualFileManager.VFS_STRUCTURE_MODIFICATIONS,
         DumbService.getInstance(project).modificationTracker,
     )
 
+    internal fun modificationStamp(project: Project): Long =
+        if (project.isDisposed) 0L else invalidationTrackers(project).sumOf { it.modificationCount }
+
     fun modificationTracker(project: Project): ModificationTracker = ModificationTracker {
-        invalidationTrackers(project).sumOf { it.modificationCount }
+        modificationStamp(project)
     }
 
     fun endpointGroups(project: Project): List<HonoEndpointGroup> = routeGraph(project).groups
 
-    internal fun mounts(project: Project): HonoMountIndex {
-        if (project.isDisposed || DumbService.isDumb(project)) return HonoMountIndex()
-        project.getUserData(ROUTES_KEY)?.upToDateOrNull?.get()?.let { return it.mounts }
-        return CachedValuesManager.getManager(project).getCachedValue(project, MOUNTS_KEY, {
-            CachedValueProvider.Result.create(HonoProjectScanner.scanMounts(project), *invalidationTrackers(project))
-        }, false)
-    }
+    internal fun mounts(project: Project): HonoMountIndex = routeGraph(project).mounts
 
     internal fun routeGraph(project: Project): HonoRouteGraph {
         if (project.isDisposed || DumbService.isDumb(project)) return HonoRouteGraph()
@@ -49,5 +58,32 @@ object HonoProjectModel {
                 *invalidationTrackers(project),
             )
         }, false)
+    }
+}
+
+/** Tracks VFS content changes to JS/TS sources and module-resolution configs without touching indexes. */
+@Service(Service.Level.PROJECT)
+internal class HonoSourceFileTracker(project: Project) : SimpleModificationTracker(), Disposable {
+    init {
+        project.messageBus.connect(this).subscribe(
+            VirtualFileManager.VFS_CHANGES,
+            object : BulkFileListener {
+                override fun after(events: List<VFileEvent>) {
+                    if (events.any(::isRelevantContentChange)) incModificationCount()
+                }
+            },
+        )
+    }
+
+    override fun dispose() = Unit
+
+    private fun isRelevantContentChange(event: VFileEvent): Boolean {
+        if (event !is VFileContentChangeEvent) return false
+        val file = event.file
+        if ("/node_modules/" in file.path) return false
+        val name = file.name
+        if (file.extension in HonoSymbols.SOURCE_EXTENSIONS) return !HonoProjectScanner.isTestPath(name)
+        return name == "package.json" ||
+            ((name.startsWith("tsconfig") || name.startsWith("jsconfig")) && name.endsWith(".json"))
     }
 }

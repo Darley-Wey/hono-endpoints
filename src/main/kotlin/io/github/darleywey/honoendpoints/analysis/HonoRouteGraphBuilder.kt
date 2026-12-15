@@ -2,7 +2,9 @@ package io.github.darleywey.honoendpoints.analysis
 
 import com.intellij.lang.javascript.psi.JSCallExpression
 import com.intellij.lang.javascript.psi.JSRecursiveWalkingElementVisitor
+import com.intellij.lang.javascript.psi.JSReferenceExpression
 import com.intellij.openapi.progress.ProgressManager
+import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import io.github.darleywey.honoendpoints.model.HonoEndpoint
 import io.github.darleywey.honoendpoints.model.HonoMount
@@ -20,10 +22,22 @@ internal class HonoRouteGraphBuilder(private val resolver: HonoRouterResolver) {
             override fun visitJSCallExpression(call: JSCallExpression) {
                 ProgressManager.checkCanceled()
                 super.visitJSCallExpression(call)
-                val mount = resolver.mount(call)
-                if (mount != null) mounts.add(mount) else resolver.routeDefinition(call)?.let(definitions::add)
+                collectCall(call)
             }
         })
+    }
+
+    fun collect(file: PsiFile, callNameOffsets: Collection<Int>) {
+        for (offset in callNameOffsets) {
+            ProgressManager.checkCanceled()
+            val call = file.findElementAt(offset)?.let(::methodCallAtNameLeaf) ?: continue
+            collectCall(call)
+        }
+    }
+
+    private fun collectCall(call: JSCallExpression) {
+        val mount = resolver.mount(call)
+        if (mount != null) mounts.add(mount) else resolver.routeDefinition(call)?.let(definitions::add)
     }
 
     fun build(): HonoRouteGraph {
@@ -44,4 +58,13 @@ internal class HonoRouteGraphBuilder(private val resolver: HonoRouterResolver) {
     }
 
     private data class EndpointKey(val method: String, val path: String, val source: JSCallExpression)
+}
+
+/** Returns the call whose method name identifier is anchored at [leaf]. */
+internal fun methodCallAtNameLeaf(leaf: PsiElement): JSCallExpression? {
+    if (leaf.firstChild != null) return null
+    val reference = leaf.parent as? JSReferenceExpression ?: return null
+    if (reference.referenceNameElement != leaf) return null
+    val call = reference.parent as? JSCallExpression ?: return null
+    return call.takeIf { it.methodExpression == reference }
 }

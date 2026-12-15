@@ -27,6 +27,7 @@ class HonoFileDiagnosticsTest : BasePlatformTestCase() {
         val report = HonoFileDiagnostics.collect(project, file.virtualFile)
         assertTrue(report.contains("In project content: true"))
         assertTrue(report.contains("Test file: false"))
+        assertTrue(report.contains("Indexed by Hono route index: true"))
         assertTrue(report.contains("Found by filename index: true"))
         assertTrue(report.contains("File analysis routes: 1"))
         assertTrue(report.contains("Project model routes in file: 1"))
@@ -57,6 +58,7 @@ class HonoFileDiagnosticsTest : BasePlatformTestCase() {
         IndexingTestUtil.waitUntilIndexesAreReady(project)
         val unitReport = HonoFileDiagnostics.collect(project, unitTest.virtualFile)
         assertTrue(unitReport.contains("Test file: true"))
+        assertTrue(unitReport.contains("Indexed by Hono route index: false"))
         assertTrue(unitReport.contains("File analysis routes: 1"))
         assertTrue(unitReport.contains("Project model routes in file: 0"))
 

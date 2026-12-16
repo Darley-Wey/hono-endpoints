@@ -7,12 +7,14 @@ import com.intellij.codeInsight.codeVision.ui.model.CodeVisionListData
 import com.intellij.codeInsight.daemon.LineMarkerInfo.LineMarkerGutterIconRenderer
 import com.intellij.codeInsight.hints.codeVision.DaemonBoundCodeVisionProvider
 import com.intellij.codeInsight.navigation.ItemWithPresentation
+import com.intellij.codeInsight.navigation.actions.GotoDeclarationAction
 import com.intellij.find.findUsages.FindUsagesHandler
 import com.intellij.find.findUsages.FindUsagesHandlerFactory
 import com.intellij.ide.util.EditSourceUtil
 import com.intellij.l10n.LocalizationStateService
 import com.intellij.lang.documentation.psi.psiDocumentationTargets
 import com.intellij.lang.javascript.psi.JSCallExpression
+import com.intellij.lang.javascript.psi.JSLiteralExpression
 import com.intellij.lang.javascript.psi.JSReferenceExpression
 import com.intellij.microservices.client.generator.ClientGenerator
 import com.intellij.microservices.endpoints.EndpointsProvider
@@ -24,6 +26,7 @@ import com.intellij.microservices.oas.OasParameterIn
 import com.intellij.microservices.url.Authority
 import com.intellij.microservices.url.HTTP_SCHEMES
 import com.intellij.microservices.url.UrlPath
+import com.intellij.microservices.url.references.UrlPathReference
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.CommonDataKeys
@@ -48,6 +51,8 @@ import com.intellij.platform.backend.documentation.DocumentationData
 import com.intellij.platform.backend.documentation.DocumentationTarget
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElement
+import com.intellij.psi.PsiFile
+import com.intellij.psi.PsiManager
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.psi.search.searches.ReferencesSearch
 import com.intellij.testFramework.DumbModeTestUtils
@@ -60,7 +65,9 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.testFramework.utils.codeVision.CodeVisionTestCase
 import com.intellij.util.ui.UIUtil
 import io.github.darleywey.honoendpoints.HonoBundle
+import io.github.darleywey.honoendpoints.endpoints.HonoClientGotoDeclarationHandler
 import io.github.darleywey.honoendpoints.endpoints.HonoEndpointsProvider
+import io.github.darleywey.honoendpoints.endpoints.HonoUrlTargetInfo
 import io.github.darleywey.honoendpoints.gutter.HonoGutterContext
 import io.github.darleywey.honoendpoints.gutter.HonoParentCodeVisionProvider
 import io.github.darleywey.honoendpoints.gutter.actionData
@@ -579,5 +586,256 @@ class SmokeExampleIntegrationTest : BasePlatformTestCase() {
             locales.setSelectedLocale(previous, true)
             HonoBundle.clearLocaleCache()
         }
+    }
+
+    fun testClientExamplesNavigateAndFindUsagesEndToEndWithoutClientGutters() {
+        val psiManager = PsiManager.getInstance(project)
+        fun psi(path: String): PsiFile = psiManager.findFile(myFixture.findFileInTempDir(path)!!)!!
+        fun offset(file: PsiFile, snippet: String): Int {
+            val index = file.text.indexOf(snippet)
+            assertTrue("Missing '$snippet' in ${file.virtualFile.path}", index >= 0)
+            assertEquals("Ambiguous '$snippet' in ${file.virtualFile.path}", index, file.text.lastIndexOf(snippet))
+            return index
+        }
+        fun routeTarget(file: PsiFile, snippet: String, literal: String): Pair<String, Int> {
+            val pos = file.text.indexOf(literal, offset(file, snippet))
+            assertTrue("Missing '$literal' in '$snippet'", pos >= 0)
+            return file.virtualFile.path to pos
+        }
+
+        val appFile = psi("app.ts")
+        val cjsFile = psi("app.cjs")
+        val itemsFile = psi("routes/items.mjs")
+        val fetchFile = psi("clients/fetch-client.ts")
+        val hcFile = psi("clients/hc-client.ts")
+        val proxyFile = psi("clients/proxy-client.ts")
+        val testingFile = psi("clients/testing-client.ts")
+
+        val honoTooltips = setOf(
+            HonoBundle.message("navigation.endpoint.tooltip"),
+            HonoBundle.message("navigation.router.tooltip"),
+        )
+        for (clientFile in listOf(fetchFile, hcFile, proxyFile, testingFile)) {
+            myFixture.configureFromExistingVirtualFile(clientFile.virtualFile)
+            val gutters = myFixture.findAllGutters().filterIsInstance<LineMarkerGutterIconRenderer<*>>()
+                .filter { it.tooltipText in honoTooltips }
+            assertEmpty("Unexpected Hono gutter markers in ${clientFile.name}: $gutters", gutters)
+        }
+
+        val esmTarget = routeTarget(appFile, ".get('/hono-smoke/esm'", "'/hono-smoke/esm'")
+        val smokeItemsTarget = routeTarget(appFile, ".post('/hono-smoke/items'", "'/hono-smoke/items'")
+        val healthTarget = routeTarget(appFile, "child.get('/health'", "'/health'")
+        val cjsTarget = routeTarget(cjsFile, "app.get('/hono-smoke/cjs'", "'/hono-smoke/cjs'")
+        val getIdTarget = routeTarget(itemsFile, "router.get(\n  '/:id'", "'/:id'")
+        val putIdTarget = routeTarget(itemsFile, ".put('/:id'", "'/:id'")
+        val patchIdTarget = routeTarget(itemsFile, ".patch('/:id'", "'/:id'")
+        val deleteIdTarget = routeTarget(itemsFile, ".delete('/:id'", "'/:id'")
+        val postRootTarget = routeTarget(itemsFile, ".post('/'", "'/'")
+        val optionsRootTarget = routeTarget(itemsFile, ".options('/'", "'/'")
+        val filesTarget = routeTarget(itemsFile, ".get('/files/*'", "'/files/*'")
+        val allIdTargets = setOf(getIdTarget, putIdTarget, patchIdTarget, deleteIdTarget)
+
+        fun assertUrlGoto(file: PsiFile, snippet: String, token: String, expected: Set<Pair<String, Int>>, checkAtEnd: Boolean = true) {
+            myFixture.configureFromExistingVirtualFile(file.virtualFile)
+            val pos = file.text.indexOf(token, offset(file, snippet))
+            assertTrue("Missing '$token' in '$snippet'", pos >= 0)
+            val leaf = file.findElementAt(pos)!!
+            val literal = leaf.parent as? JSLiteralExpression ?: leaf.parent.parent as JSLiteralExpression
+            val local = pos - literal.textRange.startOffset
+            val refs = literal.references.filterIsInstance<UrlPathReference>().let { all ->
+                val covering = all.filter { it.rangeInElement.containsOffset(local) }.ifEmpty { all }
+                if (checkAtEnd) covering.filter { it.isAtEnd } else covering
+            }
+            assertTrue("Expected UrlPathReference at '$snippet'", refs.isNotEmpty())
+            val resolved = refs.flatMap { it.unifiedPomTarget?.resolvedTargets.orEmpty() }
+                .mapNotNull { it.resolveToPsiElement() }
+                .map { it.containingFile.virtualFile.path to it.textOffset }.toSet()
+            assertEquals("URL resolution mismatch for '$snippet'", expected, resolved)
+            assertNotEmpty(GotoDeclarationAction.findAllTargetElements(project, myFixture.editor, pos).toList())
+        }
+
+        fun rpcGoto(file: PsiFile, snippet: String, token: String): List<PsiElement> {
+            myFixture.configureFromExistingVirtualFile(file.virtualFile)
+            val pos = file.text.indexOf(token, offset(file, snippet))
+            assertTrue("Missing '$token' in '$snippet'", pos >= 0)
+            return HonoClientGotoDeclarationHandler()
+                .getGotoDeclarationTargets(file.findElementAt(pos), pos, myFixture.editor)?.toList().orEmpty()
+        }
+
+        fun assertRpcGoto(file: PsiFile, snippet: String, token: String, expected: Set<Pair<String, Int>>) {
+            val actual = rpcGoto(file, snippet, token).map { it.containingFile.virtualFile.path to it.textOffset }.toSet()
+            assertEquals("RPC goto mismatch for '$snippet' at '$token'", expected, actual)
+        }
+
+        // fetch-client.ts
+        assertUrlGoto(fetchFile, "fetch('/hono-smoke/esm')", "esm", setOf(esmTarget))
+        assertUrlGoto(fetchFile, "fetch('/hono-smoke/items',", "items", setOf(smokeItemsTarget))
+        assertUrlGoto(fetchFile, "fetch('http://localhost:3000/hono-smoke/cjs')", "cjs", setOf(cjsTarget))
+        assertUrlGoto(fetchFile, "fetch('/child/v1/health')", "health", setOf(healthTarget))
+        assertUrlGoto(fetchFile, "fetch('/mirror/42')", "42", allIdTargets)
+        assertUrlGoto(fetchFile, "fetch(`/mirror/", "mirror", allIdTargets, checkAtEnd = false)
+        assertUrlGoto(fetchFile, "fetch('/child/v1/items/42')", "42", allIdTargets)
+        assertUrlGoto(fetchFile, "fetch('/mirror/files/docs/readme')", "readme", setOf(filesTarget))
+        assertUrlGoto(fetchFile, "fetch('/mirror', {\n    method: 'POST'", "mirror", setOf(postRootTarget, optionsRootTarget))
+
+        // hc-client.ts
+        assertRpcGoto(hcFile, "client['hono-smoke'].esm.${'$'}get()", "${'$'}get", setOf(esmTarget))
+        run {
+            // Also verify end-to-end platform GotoDeclarationAction dispatch with plugin.xml order="first" and real hono types.
+            myFixture.configureFromExistingVirtualFile(hcFile.virtualFile)
+            val pos = hcFile.text.indexOf("${'$'}get", offset(hcFile, "client['hono-smoke'].esm.${'$'}get()"))
+            val platformTargets = GotoDeclarationAction.findAllTargetElements(project, myFixture.editor, pos)
+                .map { it.containingFile.virtualFile.path to it.textOffset }.toSet()
+            assertEquals(setOf(esmTarget), platformTargets)
+        }
+        assertRpcGoto(hcFile, "client['hono-smoke'].cjs.${'$'}get()", "${'$'}get", setOf(cjsTarget))
+        assertRpcGoto(hcFile, "client['hono-smoke'].items.${'$'}post()", "${'$'}post", setOf(smokeItemsTarget))
+        assertRpcGoto(hcFile, "client.child.v1.health.${'$'}get()", "${'$'}get", setOf(healthTarget))
+        assertRpcGoto(hcFile, "client.child.v1.items[':id'].${'$'}get(", "${'$'}get", setOf(getIdTarget))
+        assertRpcGoto(hcFile, "client.child.v1.items[':id'].${'$'}get(", ":id", setOf(getIdTarget))
+        assertRpcGoto(hcFile, "byId.${'$'}get(", "${'$'}get", setOf(getIdTarget))
+        assertRpcGoto(hcFile, "mirror[':id'].${'$'}put(", "${'$'}put", setOf(putIdTarget))
+        assertRpcGoto(hcFile, "mirror[':id'].${'$'}patch(", "${'$'}patch", setOf(patchIdTarget))
+        assertRpcGoto(hcFile, "mirror[':id'].${'$'}delete(", "${'$'}delete", setOf(deleteIdTarget))
+        assertRpcGoto(hcFile, "const { ${'$'}post: createMirror } = mirror", "${'$'}post", setOf(postRootTarget))
+        assertRpcGoto(hcFile, "mirror.${'$'}options()", "${'$'}options", setOf(optionsRootTarget))
+        assertRpcGoto(hcFile, "mirror[':id'].${'$'}path(", "${'$'}path", allIdTargets)
+        assertRpcGoto(hcFile, "mirror[':id'].${'$'}url(", "${'$'}url", allIdTargets)
+        assertRpcGoto(hcFile, "typeof smokeHc['hono-smoke']['items']['${'$'}post']", "${'$'}post", setOf(smokeItemsTarget))
+        assertRpcGoto(hcFile, "SmokeHcClient['hono-smoke']['esm']['${'$'}get']", "${'$'}get", setOf(esmTarget))
+        assertRpcGoto(hcFile, "typeof smokeHc.mirror.${'$'}post", "${'$'}post", setOf(postRootTarget))
+        assertRpcGoto(hcFile, "SmokeHcClient['mirror'][':id']['${'$'}get']", "${'$'}get", setOf(getIdTarget))
+        assertEmpty(rpcGoto(hcFile, "  ].esm.${'$'}get()", "${'$'}get"))
+        assertFalse(rpcGoto(hcFile, "const { ':id': byId } = mirror", "mirror").any { it.containingFile == itemsFile })
+
+        // proxy-client.ts (backed by pure types/app-client.d.ts)
+        assertRpcGoto(proxyFile, "api['hono-smoke'].esm.${'$'}get()", "${'$'}get", setOf(esmTarget))
+        assertRpcGoto(proxyFile, "api.child.v1.health.${'$'}get()", "${'$'}get", setOf(healthTarget))
+        assertRpcGoto(proxyFile, "api.mirror[':id'].${'$'}get(", "${'$'}get", setOf(getIdTarget))
+        assertRpcGoto(proxyFile, "api.mirror.${'$'}post(", "${'$'}post", setOf(postRootTarget))
+        assertRpcGoto(proxyFile, "mirror.${'$'}options()", "${'$'}options", setOf(optionsRootTarget))
+        assertRpcGoto(proxyFile, "castApi.child.v1.items[':id'].${'$'}delete(", "${'$'}delete", setOf(deleteIdTarget))
+        assertRpcGoto(proxyFile, "api.mirror[':id'].${'$'}path(", "${'$'}path", allIdTargets)
+        assertRpcGoto(proxyFile, "typeof proxyApi.mirror.${'$'}post", "${'$'}post", setOf(postRootTarget))
+        assertRpcGoto(proxyFile, "AppClient['mirror'][':id']['${'$'}get']", "${'$'}get", setOf(getIdTarget))
+
+        // testing-client.ts
+        assertRpcGoto(testingFile, "appTestClient['hono-smoke'].esm.${'$'}get()", "${'$'}get", setOf(esmTarget))
+        assertRpcGoto(testingFile, "appTestClient.mirror[':id'].${'$'}get(", "${'$'}get", setOf(getIdTarget))
+        assertRpcGoto(testingFile, "itemsTestClient.index.${'$'}post(", "${'$'}post", setOf(postRootTarget))
+        assertRpcGoto(testingFile, "itemsTestClient[':id'].${'$'}get(", "${'$'}get", setOf(getIdTarget))
+        assertUrlGoto(testingFile, "app.request('/hono-smoke/esm')", "esm", setOf(esmTarget))
+        assertUrlGoto(testingFile, "app.request('http://localhost:3000/child/v1/items/42')", "42", setOf(getIdTarget))
+        assertUrlGoto(testingFile, "app.request(`/mirror/", "mirror", setOf(getIdTarget), checkAtEnd = false)
+        assertUrlGoto(testingFile, "app.request('/mirror', {", "mirror", setOf(postRootTarget))
+        assertUrlGoto(testingFile, "items.request('/42')", "42", setOf(getIdTarget))
+        val fakeOffset = testingFile.text.indexOf("esm", offset(testingFile, "fakeClient.request('/hono-smoke/esm')"))
+        assertFalse(testingFile.findReferenceAt(fakeOffset) is UrlPathReference)
+
+        fun usageLinesByFile(target: PsiElement): Map<String, Set<String>> {
+            val all = myFixture.findUsages(target).filter { it.virtualFile != null }
+            val coords = all.map { it.virtualFile!!.path to it.navigationOffset }
+            assertEquals("Expected deduplicated usages: $all", coords.size, coords.toSet().size)
+            val root = myFixture.findFileInTempDir("")!!.path
+            return all.groupBy { it.virtualFile!!.path.removePrefix("$root/") }.mapValues { (_, items) ->
+                items.map { usage ->
+                    val doc = FileDocumentManager.getInstance().getDocument(usage.virtualFile!!)!!
+                    doc.text.lines()[doc.getLineNumber(usage.navigationOffset)].trim()
+                }.toSet()
+            }
+        }
+
+        // Dynamic Endpoints tool window Find Usages for GET /mirror/:id
+        val mirrorGetEndpoint = group("routes/items.mjs").endpoints.single { it.method == "GET" && it.path == "/mirror/:id" }
+        val mirrorGetSearchable = UrlPathReference.createSearchableElement(project, HonoUrlTargetInfo(mirrorGetEndpoint))!!
+        val mirrorGetUsages = usageLinesByFile(mirrorGetSearchable)
+        assertNull("Self-hit on routes/items.mjs: ${mirrorGetUsages["routes/items.mjs"]}", mirrorGetUsages["routes/items.mjs"])
+        assertEquals(setOf("GET http://localhost:3000/mirror/42"), mirrorGetUsages["requests.http"])
+        assertEquals(
+            setOf("return fetch('/mirror/42')", "return fetch(`/mirror/${'$'}{id}`)"),
+            mirrorGetUsages["clients/fetch-client.ts"],
+        )
+        assertEquals(
+            setOf(
+                "export type GetMirrorResponse = InferResponseType<SmokeHcClient['mirror'][':id']['${'$'}get']>",
+                "const mirrorItem = await byId.${'$'}get({ param: { id: '42' } })",
+                "const mirrorPath = mirror[':id'].${'$'}path({ param: { id: '42' } })",
+                "const mirrorUrl = mirror[':id'].${'$'}url({ param: { id: '42' } })",
+            ),
+            mirrorGetUsages["clients/hc-client.ts"],
+        )
+        assertEquals(
+            setOf(
+                "export type ProxyGetMirrorResponse = InferResponseType<AppClient['mirror'][':id']['${'$'}get']>",
+                "const item = await api.mirror[':id'].${'$'}get({ param: { id: '42' } })",
+                "const itemPath = api.mirror[':id'].${'$'}path({ param: { id: '42' } })",
+            ),
+            mirrorGetUsages["clients/proxy-client.ts"],
+        )
+        assertEquals(
+            setOf(
+                "const rpcMirror = await appTestClient.mirror[':id'].${'$'}get({ param: { id } })",
+                "const rpcItemsGet = await itemsTestClient[':id'].${'$'}get({ param: { id } })",
+                "const reqMirrorTemplate = await app.request(`/mirror/${'$'}{id}`)",
+                "const reqSubRouter = await items.request('/42')",
+            ),
+            mirrorGetUsages["clients/testing-client.ts"],
+        )
+        assertEquals(
+            setOf("const response = await app.request('/mirror/42', { method: 'HEAD' })"),
+            mirrorGetUsages["runtime.test.mjs"],
+        )
+
+        // Gutter Find Usages for GET /hono-smoke/esm excludes callShadowedHc and fakeClient.request
+        val esmTargetInfo = honoUsageTarget(project, "/hono-smoke/esm", setOf("GET"))!!
+        val esmUsages = usageLinesByFile(esmTargetInfo)
+        assertEquals(setOf("return fetch('/hono-smoke/esm')"), esmUsages["clients/fetch-client.ts"])
+        assertEquals(
+            setOf(
+                "export type GetEsmResponse = InferResponseType<SmokeHcClient['hono-smoke']['esm']['${'$'}get']>",
+                "const esm = await client['hono-smoke'].esm.${'$'}get()",
+            ),
+            esmUsages["clients/hc-client.ts"],
+        )
+        assertEquals(setOf("const esm = await api['hono-smoke'].esm.${'$'}get()"), esmUsages["clients/proxy-client.ts"])
+        assertEquals(
+            setOf(
+                "const rpcEsm = await appTestClient['hono-smoke'].esm.${'$'}get()",
+                "const reqEsm = await app.request('/hono-smoke/esm')",
+            ),
+            esmUsages["clients/testing-client.ts"],
+        )
+
+        // Gutter Find Usages for POST /mirror matches mounted root testClient(items).index.$post and proxy/hc/app.request
+        val mirrorPostUsages = usageLinesByFile(honoUsageTarget(project, "/mirror", setOf("POST"))!!)
+        val fetchMirrorPost = mirrorPostUsages["clients/fetch-client.ts"].orEmpty()
+        assertTrue(
+            fetchMirrorPost.toString(),
+            fetchMirrorPost.containsAll(listOf("return fetch('/mirror', {", "return fetch('/mirror', { method: 'OPTIONS' })")),
+        )
+        assertTrue(fetchMirrorPost.toString(), fetchMirrorPost.all { it.contains("'/mirror") || it.contains("`/mirror") })
+        assertEquals(
+            setOf(
+                "export type CreateMirrorRequest = InferRequestType<typeof smokeHc.mirror.${'$'}post>",
+                "const { ${'$'}post: createMirror } = mirror",
+            ),
+            mirrorPostUsages["clients/hc-client.ts"],
+        )
+        assertEquals(
+            setOf(
+                "export type ProxyCreateMirrorRequest = InferRequestType<typeof proxyApi.mirror.${'$'}post>",
+                "const created = await api.mirror.${'$'}post({ json: { name: 'notebook' } })",
+            ),
+            mirrorPostUsages["clients/proxy-client.ts"],
+        )
+        assertEquals(
+            setOf(
+                "const rpcItemsCreate = await itemsTestClient.index.${'$'}post({ json: { name: 'notebook' } })",
+                // Native static UrlPathReference search also matches the leading `/mirror` segment of `/mirror/${'$'}{id}`.
+                "const reqMirrorTemplate = await app.request(`/mirror/${'$'}{id}`)",
+                "const reqMirrorPost = await app.request('/mirror', {",
+            ),
+            mirrorPostUsages["clients/testing-client.ts"],
+        )
     }
 }

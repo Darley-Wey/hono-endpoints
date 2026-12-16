@@ -60,4 +60,10 @@ object HonoPath {
                 else -> segment
             }
         }
+
+    /** Matches Hono's `PathToChain` in `hono/client`: strips leading `/`, splits on `/`, maps trailing empty segment to `index`. */
+    fun toRpcSegments(path: String): List<String> {
+        val parts = path.trimStart('/').split('/')
+        return if (parts.last().isEmpty()) parts.dropLast(1) + "index" else parts
+    }
 }

@@ -11,6 +11,7 @@ import io.github.darleywey.honoendpoints.model.HonoMount
 import io.github.darleywey.honoendpoints.model.HonoMountIndex
 import io.github.darleywey.honoendpoints.model.HonoRouteDefinition
 import io.github.darleywey.honoendpoints.model.HonoRouteGraph
+import io.github.darleywey.honoendpoints.model.HonoRouter
 import io.github.darleywey.honoendpoints.model.HonoRouterPlacement
 
 internal class HonoRouteGraphBuilder(private val resolver: HonoRouterResolver) {
@@ -54,7 +55,14 @@ internal class HonoRouteGraphBuilder(private val resolver: HonoRouterResolver) {
                 methodsByPlacement.getOrPut(placement, ::linkedSetOf).add(definition.method)
             }
         }
-        return HonoRouteGraph(results.values.toList(), index, methodsByPath)
+        val knownRouters = linkedSetOf<HonoRouter>()
+        val definitionsByRouter = definitions.groupBy { it.view.router }
+        knownRouters.addAll(definitionsByRouter.keys)
+        for (mount in mounts) {
+            knownRouters.add(mount.parent.router)
+            knownRouters.add(mount.child)
+        }
+        return HonoRouteGraph(results.values.toList(), index, methodsByPath, definitionsByRouter, knownRouters)
     }
 
     private data class EndpointKey(val method: String, val path: String, val source: JSCallExpression)

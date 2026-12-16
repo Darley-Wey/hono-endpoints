@@ -189,7 +189,7 @@ internal fun HonoGutterMenuData.actions(editor: Editor): DefaultActionGroup {
     val group = DefaultActionGroup()
     if (fullPaths.isNotEmpty()) {
         group.add(pathAction(message("navigation.find.usages"), AllIcons.Actions.Find, fullPaths) { path ->
-            val target = honoUsageTarget(project, path)
+            val target = honoUsageTarget(project, path, urlTargets[path]?.methods)
             if (target != null) FindManager.getInstance(project).findUsages(target)
             else HintManager.getInstance().showInformationHint(editor, message("navigation.find.usages.empty"))
         })

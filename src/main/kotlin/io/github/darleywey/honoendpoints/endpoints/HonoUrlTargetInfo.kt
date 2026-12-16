@@ -13,6 +13,7 @@ class HonoUrlTargetInfo internal constructor(
     override val methods: Set<String>,
     private val target: PsiElement,
     private val endpointSource: PsiElement?,
+    override val path: UrlPath = UrlPath.fromExactString(fullPath),
 ) : UrlTargetInfo {
     constructor(endpoint: HonoEndpoint) : this(endpoint.path, setOf(endpoint.method), endpoint.target, endpoint.source)
 
@@ -22,7 +23,6 @@ class HonoUrlTargetInfo internal constructor(
 
     override val schemes: List<String> = HTTP_SCHEMES
     override val authorities: List<Authority> = listOf(Authority.Exact("$LOCALHOST:3000"))
-    override val path: UrlPath = UrlPath.fromExactString(fullPath)
     override val source: String = (endpointSource ?: target).containingFile?.name.orEmpty()
     override val documentationPsiElement: PsiElement?
         get() = if (endpointSource != null && endpointSource.isValid && target.isValid) {
@@ -33,4 +33,9 @@ class HonoUrlTargetInfo internal constructor(
 
     override fun resolveToPsiElement(): PsiElement? =
         target.takeIf { it.isValid }
+
+    internal companion object {
+        fun forResolver(endpoint: HonoEndpoint, path: UrlPath): HonoUrlTargetInfo =
+            HonoUrlTargetInfo(endpoint.path, setOf(endpoint.method), endpoint.target, endpoint.source, path)
+    }
 }

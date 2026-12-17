@@ -309,11 +309,12 @@ internal object HonoPackageResolver {
             val exports = manifest.get("exports")
             if (exports != null) {
                 val target = when {
-                    exports is JsonObject && exports.keySet().any { it.startsWith(".") } -> exports.get(exportKey)
-                    subpath == null -> exports
+                    exports is JsonObject && exports.keySet().any { it.startsWith(".") } ->
+                        resolveExportTarget(exports, exportKey)
+                    subpath == null -> pickDeclarationTarget(exports)
                     else -> null
                 }
-                return pickDeclarationTarget(target)?.let { findEntryVirtualFile(pkgDir, it, preferDeclarations) }
+                return target?.let { findEntryVirtualFile(pkgDir, it, preferDeclarations) }
             }
             if (subpath == null) {
                 for (field in MAIN_ENTRY_FIELDS) {
@@ -323,6 +324,17 @@ internal object HonoPackageResolver {
             }
         }
         return findEntryVirtualFile(pkgDir, subpath ?: "index", preferDeclarations)
+    }
+
+    private fun resolveExportTarget(exports: JsonObject, key: String): String? {
+        // Explicit entries, including null exclusions, win over all patterns.
+        if (exports.has(key)) return pickDeclarationTarget(exports.get(key))
+        val pattern = exports.keySet().asSequence()
+            .filter { it.startsWith("./") && it.count { c -> c == '*' } == 1 }
+            .filter { key.length >= it.length && key.startsWith(it.substringBefore('*')) && key.endsWith(it.substringAfter('*')) }
+            .maxWithOrNull(compareBy<String> { it.indexOf('*') }.thenBy { it.length }) ?: return null
+        val capture = key.substring(pattern.indexOf('*'), key.length - pattern.substringAfter('*').length)
+        return pickDeclarationTarget(exports.get(pattern))?.replace("*", capture)
     }
 
     private fun pickDeclarationTarget(element: JsonElement?): String? = when (element) {

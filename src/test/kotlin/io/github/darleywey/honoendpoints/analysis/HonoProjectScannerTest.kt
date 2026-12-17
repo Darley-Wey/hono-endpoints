@@ -4,6 +4,26 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.darleywey.honoendpoints.model.HonoEndpoint
 
 class HonoProjectScannerTest : BasePlatformTestCase() {
+    fun testPackageExportPatternsRespectSpecificityAndExclusions() {
+        val from = myFixture.addFileToProject("src/client.ts", "")
+        myFixture.addFileToProject("node_modules/api/package.json", """
+            {"exports":{
+              "./*":{"types":"./dist/*.d.ts"},
+              "./users/*.js":"./special/*.d.ts",
+              "./users/private.js":null,
+              "./hidden/*":null
+            }}
+        """.trimIndent())
+        val nested = myFixture.addFileToProject("node_modules/api/dist/v1/items.d.ts", "")
+        val user = myFixture.addFileToProject("node_modules/api/special/read.d.ts", "")
+        myFixture.addFileToProject("node_modules/api/special/private.d.ts", "")
+        myFixture.addFileToProject("node_modules/api/dist/hidden/item.d.ts", "")
+        assertEquals(nested, HonoPackageResolver.resolveNodeModulesEntry(from, "api/v1/items"))
+        assertEquals(user, HonoPackageResolver.resolveNodeModulesEntry(from, "api/users/read.js"))
+        assertNull(HonoPackageResolver.resolveNodeModulesEntry(from, "api/users/private.js"))
+        assertNull(HonoPackageResolver.resolveNodeModulesEntry(from, "api/hidden/item"))
+    }
+
     fun testExportsRestrictPackageEntries() {
         val from = myFixture.addFileToProject("src/client.ts", "")
         myFixture.addFileToProject("node_modules/api/package.json", """

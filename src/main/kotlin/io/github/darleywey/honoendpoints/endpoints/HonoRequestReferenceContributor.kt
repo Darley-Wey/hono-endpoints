@@ -142,7 +142,8 @@ private class HonoRequestReferenceProvider : PsiReferenceProvider() {
         val prop = obj.findProperty("method")
             ?: return if (PsiTreeUtil.getChildOfType(obj, JSSpreadExpression::class.java) != null) null else "GET"
         val value = (prop.value as? JSLiteralExpression)?.stringValue?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        return value.uppercase(Locale.ROOT)
+        // Hono dispatches HEAD through the GET handler and strips the body.
+        return if (value.equals("HEAD", ignoreCase = true)) "GET" else value.uppercase(Locale.ROOT)
     }
 
     private fun toPartiallyKnownString(literal: JSLiteralExpression): PartiallyKnownString? {

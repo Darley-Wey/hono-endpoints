@@ -99,6 +99,7 @@ class HonoClientNavigationTest : BasePlatformTestCase() {
                 await app.request('/mirror', { ...opts })
                 await app.request(`/mirror/${'$'}{id}`)
                 await items.request('/99')
+                await items.request('/77', { method: 'HEAD' })
                 await items.request('http://localhost/88')
                 await items.request('http://localhost?a=1/2')
                 await app.request(`${'$'}{id}`)
@@ -114,6 +115,7 @@ class HonoClientNavigationTest : BasePlatformTestCase() {
         assertUrlResolvesTo(testFile, "app.request('/mirror', { ...opts })", "mirror", items, "'/'")
         assertUrlResolvesTo(testFile, "app.request(`/mirror/", "mirror", items, "'/:id'", checkAtEnd = false)
         assertUrlResolvesTo(testFile, "items.request('/99')", "99", items, "'/:id'")
+        assertUrlResolvesTo(testFile, "items.request('/77', { method: 'HEAD' })", "77", items, "'/:id'")
         assertUrlResolvesTo(testFile, "items.request('http://localhost/88')", "88", items, "'/:id'")
         val querySlashOffset = testFile.text.indexOf("/2", testFile.text.indexOf("items.request('http://localhost?a=1/2')"))
         assertFalse(testFile.findReferenceAt(querySlashOffset) is UrlPathReference)
@@ -134,6 +136,7 @@ class HonoClientNavigationTest : BasePlatformTestCase() {
             setOf(
                 "await app.request(`/mirror/${'$'}{id}`)",
                 "await items.request('/99')",
+                "await items.request('/77', { method: 'HEAD' })",
                 "await items.request('http://localhost/88')",
             ),
             idUsages,

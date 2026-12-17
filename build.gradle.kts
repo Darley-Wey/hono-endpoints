@@ -89,8 +89,10 @@ intellijPlatform {
 
         description = """
             Native Hono support for the JetBrains Endpoints tool window.
-            Discover Hono HTTP routes, navigate to source declarations, generate HTTP Client requests,
-            and provide OpenAPI, native JavaScript/TypeScript documentation, and client examples.
+            Discover Hono HTTP routes, navigate between server declarations and client code
+            (URL literals, app.request(), and Hono RPC clients such as hc and testClient),
+            find route usages, generate HTTP Client requests, and provide OpenAPI,
+            native JavaScript/TypeScript documentation, and client examples.
         """.trimIndent()
 
         val changelog = project.changelog

@@ -27,7 +27,8 @@ internal class HonoUrlResolver(private val project: Project) : HttpUrlResolver()
         if (!isProjectReady()) return emptyList()
         val scheme = request.schemeHint
         if (scheme != null && scheme !in HTTP_SCHEMES) return emptyList()
-        val method = request.method
+        // Hono dispatches HEAD through GET for every URL reference provider.
+        val method = request.method?.let { if (it.equals("HEAD", ignoreCase = true)) "GET" else it }
         val graph = HonoProjectModel.routeGraph(project)
         val patterns = HonoProjectModel.cachedMap(project, PATTERNS_KEY)
         val matches = buildList {

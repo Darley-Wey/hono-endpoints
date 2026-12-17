@@ -141,8 +141,11 @@ internal class HonoRouteGraph(
             buildSet {
                 for (route in routesFrom(router)) {
                     ProgressManager.checkCanceled()
-                    for (path in fullPathsFor(router, route)) {
-                        endpointsForPath(path).filterTo(this) { it.source == route.source && it.method == route.method }
+                    // Direct requests see the live router. Prefixes only align the injected URL
+                    // with the IDE context, they do not expose late registrations on the parent.
+                    for (placement in mounts.placementsFor(router)) {
+                        val path = HonoPath.merge(placement.prefix, route.path)
+                        add(HonoEndpoint(route.method, path, route.source, route.target, placement.mount != null))
                     }
                 }
             }

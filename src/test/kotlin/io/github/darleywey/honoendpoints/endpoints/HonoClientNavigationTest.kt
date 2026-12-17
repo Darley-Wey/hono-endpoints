@@ -43,6 +43,7 @@ class HonoClientNavigationTest : BasePlatformTestCase() {
         assertEquals(setOf(file.text.indexOf("'/users'")), resolve("/users", "GET"))
         assertEquals(setOf(file.text.lastIndexOf("'/users'")), resolve("/users", "POST"))
         assertEquals(setOf(file.text.indexOf("'/users'"), file.text.lastIndexOf("'/users'")), resolve("/users", null))
+        assertEquals(resolve("/users", "GET"), resolve("/users", "HEAD"))
         assertEmpty(resolve("/users", "DELETE"))
         assertEmpty(resolve("/users", "GET", scheme = "ws://"))
 
@@ -69,6 +70,27 @@ class HonoClientNavigationTest : BasePlatformTestCase() {
 
         val variantPaths = resolver.getVariants().map { it.path.getPresentation() }.toSet()
         assertEquals(setOf("/users", "/users/*", "/docs", "/docs/*", "/files/\${..}", "/redos/*"), variantPaths)
+    }
+
+    fun testDirectRequestsSeeLateRoutesAndRespectSpreadOrder() {
+        val file = myFixture.addFileToProject("src/late.ts", """
+            import { Hono } from 'hono'
+            const app = new Hono()
+            const child = new Hono().get('/early', early)
+            app.route('/api', child)
+            child.get('/late', read)
+            child.post('/late', write)
+            const opts = { method: 'POST' }
+            child.request('/late', { method: 'GET', ...opts })
+            child.request('/late', { ...opts, method: 'GET' })
+            app.request('/api/late')
+        """.trimIndent())
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        val get = file.virtualFile.path to file.text.indexOf("'/late'")
+        val post = file.virtualFile.path to file.text.indexOf("'/late'", get.second + 1)
+        assertUrlResolvesToAny(file, "child.request('/late', { method", "late", setOf(get, post))
+        assertUrlResolvesToAny(file, "child.request('/late', { ...opts", "late", setOf(get))
+        assertUrlResolvesToAny(file, "app.request('/api/late')", "late", emptySet())
     }
 
     fun testAppRequestSupportsMountedRoutersTemplatesMethodsAndIgnoresNonHono() {

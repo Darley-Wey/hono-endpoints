@@ -276,8 +276,19 @@ class HonoPathUsageSearcher : QueryExecutor<PsiReference, ReferencesSearch.Searc
             val matches = ref.context.resolveRequests.any { request ->
                 val method = request.method?.uppercase(Locale.ROOT)
                 val methods = spec.rpcMethods
-                spec.pattern.matches(request.path) && (methods == null || method == null ||
-                    method in methods || (method == "HEAD" && "GET" in methods))
+                if (methods != null && method != null && method !in methods &&
+                    !(method == "HEAD" && "GET" in methods)
+                ) return@any false
+
+                val graph = HonoProjectModel.routeGraph(project)
+                val router = graph.requestRouter(request.authorityHint)
+                    ?: return@any spec.pattern.matches(request.path)
+                // Expand only the matching route through mounts that captured its registration.
+                graph.routesFrom(router).any { route ->
+                    (methods == null || route.method in methods) &&
+                        HonoUrlResolver.pattern(project, route.path).matches(request.path) &&
+                        spec.pattern.template in graph.fullPathsFor(router, route)
+                }
             }
             if (!matches) continue
             if (spec.skipNativeDuplicates && ref.isReferenceTo(target)) {

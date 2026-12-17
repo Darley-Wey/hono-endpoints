@@ -72,6 +72,19 @@ class HonoClientNavigationTest : BasePlatformTestCase() {
         assertEquals(setOf("/users", "/users/*", "/docs", "/docs/*", "/files/\${..}", "/redos/*"), variantPaths)
     }
 
+    fun testDirectRequestsDoNotCrossOverlappingMounts() {
+        val file = myFixture.addFileToProject("src/overlap.ts", """
+            import { Hono } from 'hono'
+            const child = new Hono().get('/foo', read)
+            const app = new Hono().route('/a', child).route('/a/b', child)
+            child.request('/b/foo')
+            child.request('/foo')
+        """.trimIndent())
+        IndexingTestUtil.waitUntilIndexesAreReady(project)
+        assertUrlResolvesToAny(file, "child.request('/b/foo')", "foo", emptySet())
+        assertUrlResolvesTo(file, "child.request('/foo')", "foo", file, "'/foo'")
+    }
+
     fun testDirectRequestsSeeLateRoutesAndRespectSpreadOrder() {
         val file = myFixture.addFileToProject("src/late.ts", """
             import { Hono } from 'hono'

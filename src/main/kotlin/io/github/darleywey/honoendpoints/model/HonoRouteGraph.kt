@@ -132,22 +132,18 @@ internal class HonoRouteGraph(
         knownRouters.associateBy { it.requestAuthority }
     }
 
-    private val requestEndpoints = ConcurrentHashMap<HonoRouter, Set<HonoEndpoint>>()
+    private val requestEndpoints = ConcurrentHashMap<HonoRouter, List<HonoEndpoint>>()
+
+    fun requestRouter(authority: String?): HonoRouter? = authority?.let { routersByAuthority[it] }
 
     fun endpointsForRequest(authority: String?): Collection<HonoEndpoint> {
         if (authority == null || !authority.startsWith("hono-router:")) return endpoints
-        val router = routersByAuthority[authority] ?: return emptyList()
+        val router = requestRouter(authority) ?: return emptyList()
         return requestEndpoints.getOrPut(router) {
-            buildSet {
-                for (route in routesFrom(router)) {
-                    ProgressManager.checkCanceled()
-                    // Direct requests see the live router. Prefixes only align the injected URL
-                    // with the IDE context, they do not expose late registrations on the parent.
-                    for (placement in mounts.placementsFor(router)) {
-                        val path = HonoPath.merge(placement.prefix, route.path)
-                        add(HonoEndpoint(route.method, path, route.source, route.target, placement.mount != null))
-                    }
-                }
+            // A direct request sees the live route table relative to the receiver.
+            routesFrom(router).map { route ->
+                ProgressManager.checkCanceled()
+                HonoEndpoint(route.method, route.path, route.source, route.target, route.placement.mount != null)
             }
         }
     }

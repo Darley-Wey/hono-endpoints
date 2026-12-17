@@ -10,7 +10,6 @@ import com.intellij.lang.javascript.psi.JSReferenceExpression
 import com.intellij.lang.javascript.psi.JSSpreadExpression
 import com.intellij.lang.javascript.psi.ecma6.JSStringTemplateExpression
 import com.intellij.microservices.url.HTTP_SCHEMES
-import com.intellij.microservices.url.UrlPath
 import com.intellij.microservices.url.references.UrlPathContext
 import com.intellij.microservices.url.references.UrlPathReferenceInjector
 import com.intellij.microservices.url.references.UrlPksParser
@@ -75,9 +74,9 @@ private class HonoRequestReferenceProvider : PsiReferenceProvider() {
         val graph = HonoProjectModel.routeGraph(project)
         if (!graph.containsRouter(router)) return PsiReference.EMPTY_ARRAY
 
-        val prefixes = graph.mounts.placementsFor(router).map { it.prefix }.distinct()
         val method = requestMethod(call.arguments.getOrNull(1))
-        val base = buildRootContext(prefixes, method).withAuthorities(setOf(router.requestAuthority))
+        val base = UrlPathContext.supportingSchemes(HTTP_SCHEMES, method)
+            .withAuthorities(setOf(router.requestAuthority))
         if (hasScheme) return buildFullUrlReferences(literal, pks, base)
         return injector.buildReferences(literal).withRootContextProvider(base).forPsiElement(literal)
     }
@@ -103,16 +102,6 @@ private class HonoRequestReferenceProvider : PsiReferenceProvider() {
         val subInjector = UrlPathReferenceInjector.forPartialStringFrom(UrlPksParser()) { _: JSLiteralExpression -> pathPks }
         return subInjector.buildReferences(literal).withRootContextProvider(base)
             .forPsiElement(literal)
-    }
-
-    private fun buildRootContext(prefixes: List<String>, method: String?): UrlPathContext {
-        val base = UrlPathContext.supportingSchemes(HTTP_SCHEMES, method)
-        if (prefixes.isEmpty() || prefixes == listOf("/")) return base
-        val urlPaths = prefixes.map { prefix ->
-            val trimmed = prefix.trimEnd('/')
-            if (trimmed.isEmpty()) UrlPath.EMPTY else UrlPath.fromExactString(trimmed)
-        }.distinct()
-        return base.withPaths(urlPaths)
     }
 
     private fun hasKnownPathText(pks: PartiallyKnownString): Boolean {

@@ -6,7 +6,7 @@
 
 [English](README.md) | 简体中文
 
-为 JetBrains IDE 提供原生 [Hono](https://hono.dev/) 框架支持，涵盖内置 **Endpoints（端点）** 工具窗口、编辑器装订线导航和 Code Vision 内嵌提示，无需生成 OpenAPI 文件即可发现和导航路由。
+为 JetBrains IDE 提供原生 [Hono](https://hono.dev/) 框架支持，涵盖内置 **Endpoints（端点）** 工具窗口、客户端代码跳转、编辑器装订线导航和 Code Vision 内嵌提示，无需生成 OpenAPI 文件即可发现和导航路由。
 
 ## 核心功能
 
@@ -26,10 +26,16 @@
 - **文档（Documentation）**：复用 IDE 原生 JavaScript/TypeScript 快速文档面板，直接面向路由的 HTTP 方法引用（`.get`、`.post` 等）展示带语法高亮的重载签名、标准 JSDoc 和 PSI 链接跳转，无需解析处理函数、拼接自定义 HTML 或启动预热。
 - **客户端示例（Client Examples）**：提供原生 URL 目标数据，支持内置的客户端代码示例面板（如 JavaScript Fetch、cURL）。
 
+### 客户端代码跳转
+
+- **Hono RPC 客户端**：支持在 `$get`–`$head`、`$path`、`$url`、限定路径段（如 `':id'`）、解构绑定以及类型索引访问（`InferRequestType`、`InferResponseType`、`AppClient['users']['$post']`）上执行**转到声明**，直接跳转到对应的路由路径字面量，同时不会在客户端代码添加装订线图标或多余的 Endpoints 条目。
+- **客户端来源与编译声明回溯**：支持在词法作用域内解析 `hc`、`testClient`、`Client`、`ReturnType<typeof hc<AppType>>` 以及带类型的 `Proxy`/`AppClient` 包装器；通过 Source Map v3（`.d.ts.map`）以及 `package.json` / `tsconfig` 解析（含 `exports` 通配符模式、条件导出、`null` 排除、`extends` 与 `${configDir}`）将工作区内的 `.d.ts` 声明映射回后端源码，并在无源码映射时支持基于编译 `.d.ts` Schema 的回退。
+- **URL 字面量与 `app.request()`**：为 HTTP URL 字面量（如 `fetch`）以及直接调用的 `app.request()` 提供**转到声明**与 URL 候选项——按接收路由器自身的实时路由表匹配、将 `HEAD` 请求映射到对应的 `GET` 处理函数、遵循最后一个 `method` 属性及后续对象展开（spread），并在末尾模板表达式场景优先匹配相同深度的路由。
+
 ### 编辑器装订线操作与查找用法
 
 - 在 Hono 构造函数、`.route()` 挂载、`.basePath()` 前缀及 HTTP 路由方法左侧的编辑器装订线显示地球图标。
-- **查找用法**：支持将具体请求路径匹配到静态路径、参数化路径（`:id`、正则约束、可选参数）以及通配符路径（`*`）。
+- **查找用法**：支持从编辑器装订线与 Endpoints 工具窗口按 HTTP 方法范围将具体请求路径匹配到静态路径、参数化路径（`:id`、正则约束、可选参数）以及通配符路径（`*`），覆盖 HTTP 客户端文件、`fetch` URL 字面量、`app.request()` 调用以及已索引的 Hono RPC 客户端引用（包含测试文件）。
 - **在 HTTP 客户端中生成请求**：为当前所选路径与挂载下精确注册的 HTTP 方法生成请求（例如在 `.route('/mirror', inventory)` 旁点击地球图标会生成 `POST /mirror` 和 `OPTIONS /mirror`）。
 - **复制路径**：将当前节点解析出的完整 URL 复制到剪贴板。
 - **显示所有端点**：打开 **Endpoints** 工具窗口并自动筛选到当前模块与 Hono 框架。
@@ -44,7 +50,8 @@
 
 ### 性能与索引范围
 
-- 使用持久化的 `FileBasedIndex` 在索引期增量提取单文件 Hono 路由候选，扫描时仅读取命中的文件；Endpoints、装订线与 Code Vision 共享同一份项目级路由与挂载图缓存，仅在 JavaScript/TypeScript PSI、JS/TS 或模块解析配置（`tsconfig*.json`、`jsconfig*.json`、`package.json`）的 VFS 内容、项目根目录、VFS 文件结构或索引状态变化时失效，并在索引阶段自动延后分析。
+- 使用持久化的 `FileBasedIndex`（`HonoRouteIndex` 与 `HonoClientIndex`，后者同时索引测试文件以供查找用法）在索引期增量提取单文件 Hono 路由候选与 RPC 终端成员候选，扫描时仅读取命中的文件。
+- Endpoints、装订线、客户端跳转与 Code Vision 共享同一份项目级路由与挂载图缓存，仅在 JavaScript/TypeScript PSI、JS/TS 或模块解析配置（`tsconfig*.json`、`jsconfig*.json`、`package.json`）的 VFS 内容、项目根目录、VFS 文件结构或索引状态变化时失效，并在索引阶段自动延后分析；独立的 `HonoDeclarationCacheTracker` 负责追踪清单文件、`tsconfig`/`jsconfig`、`.map` 源码映射以及 `node_modules` 中的声明原地更新，不会导致 `routeGraph` 失效。
 - 仅扫描项目内容目录，排除 `node_modules`、纯依赖目录、显式排除目录及测试文件（IDE 标记的测试源码根目录、`*.test.*`、`*.spec.*`、`__tests__/` 以及顶层 `test/` 与 `tests/` 目录），但不会误排同时被标记为 TypeScript 库根的项目源码文件。
 
 ## 支持语法示例
@@ -109,10 +116,10 @@ Endpoints 工具窗口  编辑器装订线与 Code Vision
 源码位于 `src/main/kotlin/io/github/darleywey/honoendpoints/`：
 
 - `framework/` — Hono 符号定义、路径工具与轻量级框架探测
-- `analysis/` — PSI 构造函数/路由器解析、路由图构建与项目扫描
+- `analysis/` — PSI 构造函数/路由器解析、Hono RPC 客户端与 `AppType` 解析、编译声明与 Source Map 回溯、路由图构建及索引/扫描
 - `model/` — 独立于 Endpoints API 的端点、路由图与挂载索引数据模型
 - `project/` — 项目级缓存与变更跟踪器失效管理
-- `endpoints/` — JetBrains Endpoints 提供程序、HTTP 客户端 URL 目标、OpenAPI 元数据及公开原生文档适配器
+- `endpoints/` — JetBrains Endpoints 提供程序、HTTP 客户端 URL 目标、URL 解析器、`app.request()` 引用、RPC 转到声明、OpenAPI 元数据及公开原生文档适配器
 - `gutter/` — 编辑器装订线图标、快捷导航操作、Code Vision 父上下文提示及查找用法搜索器
 - `diagnostics/` — 只读文件索引与 PSI 诊断操作
 
@@ -161,7 +168,7 @@ Endpoints 工具窗口  编辑器装订线与 Code Vision
 
 ### 冒烟示例与集成测试
 
-WebStorm 集成测试套件与 Node.js Hono 运行时测试套件共享 [`examples/smoke/`](examples/smoke/README.md) 示例及其路由预期清单（`examples/smoke/expected-routes.json`）：
+WebStorm 集成测试套件与 Node.js Hono 运行时测试套件共享 [`examples/smoke/`](examples/smoke/README.md) 示例（包含可运行的 `fetch`、`hc`、带类型 `AppClient` Proxy 与 `testClient`/`app.request()` 客户端示例）及其路由预期清单（`examples/smoke/expected-routes.json`）：
 
 ```bash
 # 运行 WebStorm 冒烟集成测试

@@ -6,7 +6,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Native [Hono](https://hono.dev/) framework support for the JetBrains **Endpoints** tool window, editor gutter navigation, and Code Vision inlay hints — no generated OpenAPI files required.
+Native [Hono](https://hono.dev/) framework support for the JetBrains **Endpoints** tool window, client-code navigation, editor gutter navigation, and Code Vision inlay hints — no generated OpenAPI files required.
 
 ## Features
 
@@ -26,10 +26,16 @@ Native [Hono](https://hono.dev/) framework support for the JetBrains **Endpoints
 - **Documentation**: Reuses the IDE's native JavaScript/TypeScript Quick Documentation for the route's HTTP method reference (`.get`, `.post`, ...), preserving syntax-highlighted overload signatures, standard JSDoc, and PSI link navigation without handler parsing, custom HTML, or startup warm-up.
 - **Client Examples**: Supplies native URL target metadata for the built-in client code examples panel (such as JavaScript Fetch and cURL).
 
+### Client Code Navigation
+
+- **Hono RPC clients**: Use **Go to Declaration** on `$get`–`$head`, `$path`, `$url`, qualified path segments (such as `':id'`), destructured bindings, and type-indexed accesses (`InferRequestType`, `InferResponseType`, `AppClient['users']['$post']`) to jump directly to the matching route literal without adding client gutter icons or extra Endpoints entries.
+- **Client provenance & compiled declarations**: Resolves `hc`, `testClient`, `Client`, `ReturnType<typeof hc<AppType>>`, and typed `Proxy`/`AppClient` wrappers across lexical scopes, mapping workspace `.d.ts` declarations back to backend source files via Source Map v3 (`.d.ts.map`) and `package.json` / `tsconfig` resolution (including `exports` wildcard patterns, conditions, `null` exclusions, `extends`, and `${configDir}`), with compiled `.d.ts` schema-based fallback.
+- **URL literals & `app.request()`**: Provides **Go to Declaration** and URL variants for HTTP URL literals (such as `fetch`) and direct router `app.request()` calls—matching against the receiver router's live routes, mapping `HEAD` requests to matching `GET` handlers, respecting the last `method` property and trailing spreads, and preferring same-depth routes for trailing template expressions.
+
 ### Editor Gutter Navigation & Find Usages
 
 - Displays a globe icon in the editor gutter on Hono constructors, `.route()` mounts, `.basePath()` prefixes, and HTTP route methods.
-- **Find Usages**: Matches concrete request paths against static, parameterized (`:id`, regex constraints, optional parameters), and wildcard (`*`) routes.
+- **Find Usages**: Matches concrete request paths against static, parameterized (`:id`, regex constraints, optional parameters), and wildcard (`*`) routes with HTTP-method scoping across HTTP Client files, `fetch` URL literals, `app.request()` calls, and indexed Hono RPC client references (including test files), from both the editor gutter and the Endpoints tool window.
 - **Generate Request in HTTP Client**: Generates requests for the exact HTTP methods registered at the selected path and mount (for example, the globe on `.route('/mirror', inventory)` generates `POST /mirror` and `OPTIONS /mirror`).
 - **Copy Path**: Copies the selected node's resolved URL(s) to the clipboard.
 - **Show All Endpoints**: Opens the **Endpoints** tool window filtered to the current module and the Hono framework.
@@ -44,7 +50,8 @@ Native [Hono](https://hono.dev/) framework support for the JetBrains **Endpoints
 
 ### Performance & Indexing Scope
 
-- Indexes single-file Hono route candidates with a persistent `FileBasedIndex` so project scans only inspect indexed hits; caches a single shared route and mount graph across Endpoints, gutter, and Code Vision until JavaScript/TypeScript PSI, JavaScript/TypeScript or module-resolution config VFS content (`tsconfig*.json`, `jsconfig*.json`, `package.json`), project roots, VFS structure, or indexing state changes, and defers analysis during dumb mode.
+- Indexes single-file Hono route candidates with `HonoRouteIndex` and candidate RPC terminal members with `HonoClientIndex` (including test files for Find Usages) via persistent `FileBasedIndex` extensions so scans only inspect indexed hits.
+- Caches a single shared route and mount graph across Endpoints, gutter, navigation, and Code Vision until JavaScript/TypeScript PSI, JavaScript/TypeScript or module-resolution config VFS content (`tsconfig*.json`, `jsconfig*.json`, `package.json`), project roots, VFS structure, or indexing state changes, and defers analysis during dumb mode. A separate `HonoDeclarationCacheTracker` tracks manifests, `tsconfig`/`jsconfig`, `.map` source maps, and in-place `node_modules` declaration updates without invalidating `routeGraph`.
 - Scans project content files while excluding `node_modules`, dependency-only roots, explicitly excluded directories, and test sources (IDE-marked Test Sources roots, `*.test.*`, `*.spec.*`, `__tests__/`, and top-level `test/` and `tests/` directories), without rejecting project files that also belong to TypeScript library roots.
 
 ## Supported Syntax Example
@@ -109,10 +116,10 @@ Endpoints window   Editor gutter & Code Vision
 Source layout under `src/main/kotlin/io/github/darleywey/honoendpoints/`:
 
 - `framework/` — Hono symbol definitions, path utilities, and lightweight framework detection
-- `analysis/` — PSI constructor/router resolution, route graph building, and project scanning
+- `analysis/` — PSI constructor/router resolution, Hono RPC client and `AppType` resolution, compiled declaration/source-map lookup, route graph building, and indexing/scanning
 - `model/` — IDE-independent endpoint, route graph, and mount index data models
 - `project/` — Project-level caching and modification-tracker invalidation
-- `endpoints/` — JetBrains Endpoints provider, HTTP Client URL targets, OpenAPI metadata, and public native documentation adapter
+- `endpoints/` — JetBrains Endpoints provider, HTTP Client URL targets, URL resolver, `app.request()` references, RPC Go to Declaration, OpenAPI metadata, and public native documentation adapter
 - `gutter/` — Editor gutter line markers, navigation actions, Code Vision parent hints, and Find Usages searcher
 - `diagnostics/` — Read-only file indexing and PSI diagnostics action
 
@@ -161,7 +168,7 @@ The project targets WebStorm `2026.2.0.1`, uses IntelliJ Platform Gradle Plugin 
 
 ### Smoke Example & Integration Tests
 
-The WebStorm integration test suite and the Node.js Hono runtime test suite share [`examples/smoke/`](examples/smoke/README.md) and its route expectations (`examples/smoke/expected-routes.json`).
+The WebStorm integration test suite and the Node.js Hono runtime test suite share [`examples/smoke/`](examples/smoke/README.md) (including runnable `fetch`, `hc`, typed `AppClient` Proxy, and `testClient`/`app.request()` client examples) and its route expectations (`examples/smoke/expected-routes.json`).
 
 ```bash
 # Run the WebStorm smoke integration suite

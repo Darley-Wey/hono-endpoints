@@ -14,12 +14,18 @@ import com.intellij.psi.NavigatablePsiElement
 import com.intellij.psi.PsiElement
 import io.github.darleywey.honoendpoints.framework.HonoPath
 import io.github.darleywey.honoendpoints.framework.HonoSymbols
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /** One Hono instance. Identity is the constructor's file and offset, not a PSI wrapper. */
 internal class HonoRouter(val constructor: JSNewExpression) {
     private val fileUrl = constructor.containingFile?.virtualFile?.url
     private val offset = constructor.textRange.startOffset
+
+    // UrlResolveRequest carries only scheme, authority, path and method.
+    val requestAuthority by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        "hono-router:" + UUID.nameUUIDFromBytes("$fileUrl:$offset".toByteArray())
+    }
 
     val declaration: NavigatablePsiElement by lazy(LazyThreadSafetyMode.PUBLICATION) {
         var value: JSExpression = constructor
@@ -118,6 +124,27 @@ internal class HonoRouteGraph(
         return buildSet {
             for ((placement, methods) in methodsByPath[fullPath].orEmpty()) {
                 if (placement.containsSiteAt(site, fullPath)) addAll(methods)
+            }
+        }
+    }
+
+    private val routersByAuthority by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        knownRouters.associateBy { it.requestAuthority }
+    }
+
+    private val requestEndpoints = ConcurrentHashMap<HonoRouter, Set<HonoEndpoint>>()
+
+    fun endpointsForRequest(authority: String?): Collection<HonoEndpoint> {
+        if (authority == null || !authority.startsWith("hono-router:")) return endpoints
+        val router = routersByAuthority[authority] ?: return emptyList()
+        return requestEndpoints.getOrPut(router) {
+            buildSet {
+                for (route in routesFrom(router)) {
+                    ProgressManager.checkCanceled()
+                    for (path in fullPathsFor(router, route)) {
+                        endpointsForPath(path).filterTo(this) { it.source == route.source && it.method == route.method }
+                    }
+                }
             }
         }
     }

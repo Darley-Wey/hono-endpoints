@@ -84,6 +84,7 @@ class HonoClientNavigationTest : BasePlatformTestCase() {
             export const app = new Hono()
                 .route('/mirror', items)
                 .get('/health', health)
+            export const second = new Hono().get('/health', otherHealth).get('/private', other)
         """.trimIndent())
         val testFile = myFixture.addFileToProject("src/app.test.ts", """
             import { app } from './app.js'
@@ -93,6 +94,7 @@ class HonoClientNavigationTest : BasePlatformTestCase() {
             const other = { request: (u: string) => u }
             async function run() {
                 await app.request('/health')
+                await app.request('http://localhost/private')
                 await app.request('http://localhost/mirror', { method: 'POST' })
                 await app.request('/mirror', { ...opts })
                 await app.request(`/mirror/${'$'}{id}`)
@@ -106,6 +108,7 @@ class HonoClientNavigationTest : BasePlatformTestCase() {
         """.trimIndent())
         IndexingTestUtil.waitUntilIndexesAreReady(project)
 
+        assertUrlResolvesToAny(testFile, "app.request('http://localhost/private", "private", emptySet())
         assertUrlResolvesTo(testFile, "app.request('/health')", "health", app, "'/health'")
         assertUrlResolvesTo(testFile, "app.request('http://localhost/mirror'", "mirror", items, "'/'")
         assertUrlResolvesTo(testFile, "app.request('/mirror', { ...opts })", "mirror", items, "'/'")
@@ -167,6 +170,7 @@ class HonoClientNavigationTest : BasePlatformTestCase() {
                 await fetch(`/users/${'$'}{userId}`)
                 await fetch('/users/not-a-number')
                 await app.request('/users/7')
+                await app.request('/users/8', { method: 'POST' })
                 await rpc.users[':id{[0-9]+}'].${'$'}get({ param: { id: '42' } })
                 await rpc.files['*'].${'$'}get()
             }
@@ -1112,6 +1116,7 @@ class HonoClientNavigationTest : BasePlatformTestCase() {
             .map { it.containingFile.virtualFile.path to it.textOffset }
             .toSet()
         assertEquals("Unexpected URL resolution for '$snippet'", expected, targets)
+        if (expected.isEmpty()) return
         val navTargets = GotoDeclarationAction.findAllTargetElements(project, myFixture.editor, offset)
         assertTrue("Expected GotoDeclaration targets for '$snippet'", navTargets.isNotEmpty())
     }

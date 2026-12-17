@@ -307,18 +307,13 @@ internal object HonoPackageResolver {
         val exportKey = if (subpath == null) "." else "./$subpath"
         if (manifest != null) {
             val exports = manifest.get("exports")
-            if (exports is JsonObject && exports.has(exportKey)) {
-                val mapped = exports.get(exportKey)
-                if (mapped is JsonNull) return null
-                pickDeclarationTarget(mapped)?.let { findEntryVirtualFile(pkgDir, it, preferDeclarations) }?.let { return it }
-            } else {
-                val entry = when {
-                    exports is JsonObject && subpath == null && !exports.keySet().any { it.startsWith(".") } ->
-                        pickDeclarationTarget(exports)
-                    exports is JsonPrimitive && exports.isString && subpath == null -> exports.asString
+            if (exports != null) {
+                val target = when {
+                    exports is JsonObject && exports.keySet().any { it.startsWith(".") } -> exports.get(exportKey)
+                    subpath == null -> exports
                     else -> null
                 }
-                entry?.let { findEntryVirtualFile(pkgDir, it, preferDeclarations) }?.let { return it }
+                return pickDeclarationTarget(target)?.let { findEntryVirtualFile(pkgDir, it, preferDeclarations) }
             }
             if (subpath == null) {
                 for (field in MAIN_ENTRY_FIELDS) {

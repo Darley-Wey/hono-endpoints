@@ -31,7 +31,7 @@ internal class HonoUrlResolver(private val project: Project) : HttpUrlResolver()
         val graph = HonoProjectModel.routeGraph(project)
         val patterns = HonoProjectModel.cachedMap(project, PATTERNS_KEY)
         val matches = buildList {
-            for (endpoint in graph.endpoints) {
+            for (endpoint in graph.endpointsForRequest(request.authorityHint)) {
                 ProgressManager.checkCanceled()
                 if (method != null && !endpoint.method.equals(method, ignoreCase = true)) continue
                 if (!endpoint.target.isValid || !endpoint.source.isValid) continue

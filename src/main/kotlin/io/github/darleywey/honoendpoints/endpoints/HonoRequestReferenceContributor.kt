@@ -77,24 +77,15 @@ private class HonoRequestReferenceProvider : PsiReferenceProvider() {
 
         val prefixes = graph.mounts.placementsFor(router).map { it.prefix }.distinct()
         val method = requestMethod(call.arguments.getOrNull(1))
-        if (hasScheme) {
-            if (prefixes != listOf("/")) {
-                // Full URL calls on a mounted sub-router still dispatch against that router's own root.
-                return buildPrefixedFullUrlReferences(literal, pks, prefixes, method)
-            }
-            val fullInjector = UrlPathReferenceInjector.forPartialStringFrom(UrlPksParser()) { _: JSLiteralExpression -> pks }
-                .withDefaultRootContextProviderFactory { UrlPathContext.supportingSchemes(HTTP_SCHEMES, method) }
-            return fullInjector.buildFullUrlReference(literal, literal)
-        }
-        val base = buildRootContext(prefixes, method)
+        val base = buildRootContext(prefixes, method).withAuthorities(setOf(router.requestAuthority))
+        if (hasScheme) return buildFullUrlReferences(literal, pks, base)
         return injector.buildReferences(literal).withRootContextProvider(base).forPsiElement(literal)
     }
 
-    private fun buildPrefixedFullUrlReferences(
+    private fun buildFullUrlReferences(
         literal: JSLiteralExpression,
         pks: PartiallyKnownString,
-        prefixes: List<String>,
-        method: String?,
+        base: UrlPathContext,
     ): Array<PsiReference> {
         val head = pks.segments.firstOrNull() as? StringEntry.Known ?: return PsiReference.EMPTY_ARRAY
         val schemeEnd = head.value.indexOf("://")
@@ -110,7 +101,7 @@ private class HonoRequestReferenceProvider : PsiReferenceProvider() {
         val pathEntries = listOf(tail) + pks.segments.drop(1)
         val pathPks = PartiallyKnownString(pathEntries)
         val subInjector = UrlPathReferenceInjector.forPartialStringFrom(UrlPksParser()) { _: JSLiteralExpression -> pathPks }
-        return subInjector.buildReferences(literal).withRootContextProvider(buildRootContext(prefixes, method))
+        return subInjector.buildReferences(literal).withRootContextProvider(base)
             .forPsiElement(literal)
     }
 

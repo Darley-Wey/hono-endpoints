@@ -195,7 +195,7 @@ class HonoPathUsageSearcher : QueryExecutor<PsiReference, ReferencesSearch.Searc
                 val call = ref.parent as? JSCallExpression ?: return true
                 if (call.methodExpression != ref) return true
                 val firstArg = call.arguments.firstOrNull() as? JSLiteralExpression ?: return true
-                return processUrlReferences(project, firstArg, target, spec.pattern, spec.skipNativeDuplicates, spec.nativeWord, emittedUrls, consumer)
+                return processUrlReferences(project, firstArg, target, spec, emittedUrls, consumer)
             }
         }
         parameters.optimizer.searchWord("request", scope, UsageSearchContext.IN_CODE, true, target, processor)
@@ -216,7 +216,7 @@ class HonoPathUsageSearcher : QueryExecutor<PsiReference, ReferencesSearch.Searc
         if (anchor != null) {
             val processor = object : RequestResultProcessor(target) {
                 override fun processTextOccurrence(element: PsiElement, offsetInElement: Int, consumer: Processor<in PsiReference>) =
-                    processUrlReferences(project, element, target, pattern, spec.skipNativeDuplicates, spec.nativeWord, emittedUrls, consumer)
+                    processUrlReferences(project, element, target, spec, emittedUrls, consumer)
             }
             parameters.optimizer.searchWord(anchor, scope, UsageSearchContext.ANY, true, target, processor)
             return true
@@ -224,7 +224,7 @@ class HonoPathUsageSearcher : QueryExecutor<PsiReference, ReferencesSearch.Searc
 
         // Without a literal segment (e.g. /:id), there is no word shared by all matching requests.
         fun processTree(root: PsiElement) = PsiTreeUtil.processElements(root) {
-            processUrlReferences(project, it, target, pattern, spec.skipNativeDuplicates, spec.nativeWord, emittedUrls, consumer)
+            processUrlReferences(project, it, target, spec, emittedUrls, consumer)
         }
         if (scope is LocalSearchScope) {
             return ReadAction.computeBlocking<Boolean, RuntimeException> {
@@ -260,9 +260,7 @@ class HonoPathUsageSearcher : QueryExecutor<PsiReference, ReferencesSearch.Searc
         project: Project,
         element: PsiElement,
         target: PsiElement,
-        pattern: HonoUrlPattern,
-        skipNativeDuplicates: Boolean,
-        nativeWord: String?,
+        spec: HonoUrlSearchSpec,
         emittedUrls: MutableSet<Pair<String, Int>>,
         consumer: Processor<in PsiReference>,
     ): Boolean {
@@ -275,9 +273,15 @@ class HonoPathUsageSearcher : QueryExecutor<PsiReference, ReferencesSearch.Searc
         val fileKey = element.containingFile?.originalFile?.virtualFile?.url ?: element.containingFile?.name.orEmpty()
         for (ref in element.references) {
             if (ref !is UrlPathReference || !ref.isAtEnd || ref.context.isDeclaration) continue
-            if (!ref.context.resolveRequests.any { pattern.matches(it.path) }) continue
-            if (skipNativeDuplicates && ref.isReferenceTo(target)) {
-                val word = nativeWord ?: ((target as? PomTargetPsiElement)?.target as? PomNamedTarget)?.name
+            val matches = ref.context.resolveRequests.any { request ->
+                val method = request.method?.uppercase(Locale.ROOT)
+                val methods = spec.rpcMethods
+                spec.pattern.matches(request.path) && (methods == null || method == null ||
+                    method in methods || (method == "HEAD" && "GET" in methods))
+            }
+            if (!matches) continue
+            if (spec.skipNativeDuplicates && ref.isReferenceTo(target)) {
+                val word = spec.nativeWord ?: ((target as? PomTargetPsiElement)?.target as? PomNamedTarget)?.name
                 if (word != null && word in element.text) continue
             }
             val start = element.textRange.startOffset + ref.rangeInElement.startOffset

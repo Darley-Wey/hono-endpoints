@@ -4,6 +4,19 @@ import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.github.darleywey.honoendpoints.model.HonoEndpoint
 
 class HonoProjectScannerTest : BasePlatformTestCase() {
+    fun testExportsRestrictPackageEntries() {
+        val from = myFixture.addFileToProject("src/client.ts", "")
+        myFixture.addFileToProject("node_modules/api/package.json", """
+            {"exports":{"./public":"./index.js","./broken":"./missing.js"},"main":"index.js"}
+        """.trimIndent())
+        val index = myFixture.addFileToProject("node_modules/api/index.js", "")
+        myFixture.addFileToProject("node_modules/api/broken.js", "")
+        assertEquals(index, HonoPackageResolver.resolveNodeModulesEntry(from, "api/public"))
+        for (specifier in listOf("api", "api/broken", "api/index")) {
+            assertNull(specifier, HonoPackageResolver.resolveNodeModulesEntry(from, specifier))
+        }
+    }
+
     fun testNamedImportAndChainedRoutes() = assertRoutes(
         """
         import { Hono } from 'hono'

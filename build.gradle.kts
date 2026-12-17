@@ -52,7 +52,18 @@ val smokeProject = layout.buildDirectory.dir("test-projects/smoke")
 val prepareSmokeExample = tasks.register<Sync>("prepareSmokeExample") {
     into(smokeProject)
     from(smokeSources) {
-        include("app.ts", "app.cjs", "routes/**", "cases/**", "runtime.test.mjs", "package.json", "expected-routes.json", "requests.http")
+        include(
+            "app.ts",
+            "app.cjs",
+            "routes/**",
+            "clients/**",
+            "types/**",
+            "cases/**",
+            "runtime.test.mjs",
+            "package.json",
+            "expected-routes.json",
+            "requests.http",
+        )
     }
     from(zipTree(smokeHono.elements.map { it.single().asFile })) {
         include("package/**")

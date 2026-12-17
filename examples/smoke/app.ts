@@ -15,3 +15,5 @@ export const app = new App()
 
 // Hono already copied the child's route table at the mount above.
 child.get('/late', (c) => c.text('registered after mount'))
+
+export type AppType = typeof app

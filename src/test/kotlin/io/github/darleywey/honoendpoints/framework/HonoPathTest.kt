@@ -63,4 +63,13 @@ class HonoPathTest : TestCase() {
         assertEquals("/api/{*}", HonoPath.toOpenApiPath("/api/*"))
         assertEquals("/health", HonoPath.toOpenApiPath("/health"))
     }
+
+    fun testConvertsRouteTemplatesToHonoRpcSegments() {
+        assertEquals(listOf("index"), HonoPath.toRpcSegments("/"))
+        assertEquals(listOf("users"), HonoPath.toRpcSegments("/users"))
+        assertEquals(listOf("users", "index"), HonoPath.toRpcSegments("/users/"))
+        assertEquals(listOf("users", ":id"), HonoPath.toRpcSegments("/users/:id"))
+        assertEquals(listOf("users", ":id{[0-9]+}"), HonoPath.toRpcSegments("/users/:id{[0-9]+}"))
+        assertEquals(listOf("files", "*"), HonoPath.toRpcSegments("/files/*"))
+    }
 }

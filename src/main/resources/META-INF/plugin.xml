@@ -14,11 +14,16 @@
 
     <extensions defaultExtensionNs="com.intellij">
         <fileBasedIndex implementation="io.github.darleywey.honoendpoints.analysis.HonoRouteIndex"/>
+        <fileBasedIndex implementation="io.github.darleywey.honoendpoints.analysis.HonoClientIndex"/>
         <codeInsight.lineMarkerProvider language="JavaScript" implementationClass="io.github.darleywey.honoendpoints.gutter.HonoLineMarkerProvider"/>
         <codeInsight.daemonBoundCodeVisionProvider implementation="io.github.darleywey.honoendpoints.gutter.HonoParentCodeVisionProvider"/>
         <config.codeVisionGroupSettingProvider implementation="io.github.darleywey.honoendpoints.gutter.HonoParentCodeVisionSettings"/>
         <microservices.endpointsProvider implementation="io.github.darleywey.honoendpoints.endpoints.HonoEndpointsProvider"/>
+        <microservices.urlResolverFactory implementation="io.github.darleywey.honoendpoints.endpoints.HonoUrlResolverFactory"/>
+        <psi.referenceContributor language="JavaScript" implementation="io.github.darleywey.honoendpoints.endpoints.HonoRequestReferenceContributor"/>
+        <gotoDeclarationHandler order="first" implementation="io.github.darleywey.honoendpoints.endpoints.HonoClientGotoDeclarationHandler"/>
         <referencesSearch implementation="io.github.darleywey.honoendpoints.gutter.HonoPathUsageSearcher"/>
+        <findUsagesHandlerFactory order="first" implementation="io.github.darleywey.honoendpoints.gutter.HonoDynamicEndpointUsagesHandlerFactory"/>
         <findUsagesHandlerFactory implementation="io.github.darleywey.honoendpoints.gutter.HonoPathUsagesHandlerFactory"/>
         <platform.backend.documentation.psiTargetProvider order="first" implementation="io.github.darleywey.honoendpoints.endpoints.HonoMethodDocumentationTargetProvider"/>
         <platform.backend.documentation.linkHandler implementation="io.github.darleywey.honoendpoints.endpoints.HonoDocumentationLinkHandler"/>

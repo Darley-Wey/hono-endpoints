@@ -37,4 +37,26 @@ class HonoSymbolsTest : TestCase() {
         assertEquals("hono/tiny", HonoSymbols.unquote("\"hono/tiny\""))
         assertEquals("hono", HonoSymbols.unquote("hono"))
     }
+
+    fun testClassifiesHonoClientAndTestingModulesAndRpcMembers() {
+        assertTrue(HonoSymbols.isHonoClientModule("hono/client"))
+        assertTrue(HonoSymbols.isHonoClientModule("hono/dist/types/client/types"))
+        assertTrue(HonoSymbols.isHonoClientModule("jsr:@hono/hono/client"))
+        assertFalse(HonoSymbols.isHonoClientModule("hono"))
+        assertFalse(HonoSymbols.isHonoClientModule("my-hono/client"))
+
+        assertTrue(HonoSymbols.isHonoTestingModule("hono/testing"))
+        assertTrue(HonoSymbols.isHonoTestingModule("hono/dist/types/helper/testing"))
+        assertTrue(HonoSymbols.isHonoTestingModule("jsr:@hono/hono/testing"))
+        assertFalse(HonoSymbols.isHonoTestingModule("hono/client"))
+
+        assertEquals("GET", HonoSymbols.rpcHttpMethod("\$get"))
+        assertEquals("POST", HonoSymbols.rpcHttpMethod("\$post"))
+        assertNull(HonoSymbols.rpcHttpMethod("\$path"))
+        assertNull(HonoSymbols.rpcHttpMethod("\$url"))
+        assertTrue(HonoSymbols.isRpcTerminalMember("\$path"))
+        assertTrue(HonoSymbols.isRpcTerminalMember("\$url"))
+        assertFalse(HonoSymbols.isRpcTerminalMember("\$unknown"))
+        assertFalse(HonoSymbols.isRpcTerminalMember("get"))
+    }
 }

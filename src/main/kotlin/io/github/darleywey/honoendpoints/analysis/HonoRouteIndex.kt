@@ -80,8 +80,7 @@ class HonoRouteIndex : FileBasedIndexExtension<String, HonoIndexEntry>() {
             override fun acceptInput(file: VirtualFile): Boolean {
                 if (file.extension !in HonoSymbols.SOURCE_EXTENSIONS || "/node_modules/" in file.path) return false
                 val name = file.name
-                val lower = name.lowercase(Locale.ROOT)
-                if (DECLARATION_SUFFIXES.any(lower::endsWith)) return false
+                if (HonoSymbols.isDeclarationFileName(name)) return false
                 // Project-independent filename check only; content-root test directories are filtered at query time.
                 return !HonoProjectScanner.isTestPath(name)
             }
@@ -99,7 +98,6 @@ class HonoRouteIndex : FileBasedIndexExtension<String, HonoIndexEntry>() {
         internal const val ALIAS_DEFAULT_KEY = "A"
         private const val NAMED_PREFIX = "N:"
         private const val RELATIVE_DEFAULT_PREFIX = "R:"
-        private val DECLARATION_SUFFIXES = listOf(".d.ts", ".d.mts", ".d.cts")
         private val CANDIDATE_TOKENS = listOf("hono", "route", "export") + HonoSymbols.HTTP_METHODS
 
         internal fun namedKey(name: String): String = "$NAMED_PREFIX$name"
@@ -296,7 +294,7 @@ class HonoRouteIndex : FileBasedIndexExtension<String, HonoIndexEntry>() {
             val name = variable.name ?: return
             val initializer = variable.initializer
             if (initializer != null) addLocalOrigin(name, initializer)
-            if (isModuleExport(variable)) namedExports += name to initializer
+            if (HonoModuleSymbolResolver.isModuleExport(variable)) namedExports += name to initializer
         }
 
         private fun collectAssignment(assignment: JSAssignmentExpression) {

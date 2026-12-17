@@ -7,15 +7,25 @@ import com.intellij.lang.javascript.psi.JSNewExpression
 import com.intellij.lang.javascript.psi.JSParenthesizedExpression
 import com.intellij.lang.javascript.psi.JSReferenceExpression
 import com.intellij.lang.javascript.psi.JSVariable
+import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.vfs.VfsUtilCore
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.psi.NavigatablePsiElement
 import com.intellij.psi.PsiElement
 import io.github.darleywey.honoendpoints.framework.HonoPath
 import io.github.darleywey.honoendpoints.framework.HonoSymbols
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** One Hono instance. Identity is the constructor's file and offset, not a PSI wrapper. */
 internal class HonoRouter(val constructor: JSNewExpression) {
     private val fileUrl = constructor.containingFile?.virtualFile?.url
     private val offset = constructor.textRange.startOffset
+
+    // UrlResolveRequest carries only scheme, authority, path and method.
+    val requestAuthority by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        "hono-router:" + UUID.nameUUIDFromBytes("$fileUrl:$offset".toByteArray())
+    }
 
     val declaration: NavigatablePsiElement by lazy(LazyThreadSafetyMode.PUBLICATION) {
         var value: JSExpression = constructor
@@ -84,11 +94,31 @@ internal data class HonoMount(
     val target: JSLiteralExpression,
 )
 
-internal data class HonoRouteGraph(
+internal data class HonoRouterRoute(
+    val method: String,
+    val path: String,
+    val source: JSCallExpression,
+    val target: JSLiteralExpression,
+    val placement: HonoRouterPlacement,
+)
+
+internal class HonoRouteGraph(
     val endpoints: List<HonoEndpoint> = emptyList(),
     val mounts: HonoMountIndex = HonoMountIndex(),
     private val methodsByPath: Map<String, Map<HonoRouterPlacement, Set<String>>> = emptyMap(),
+    private val definitionsByRouter: Map<HonoRouter, List<HonoRouteDefinition>> = emptyMap(),
+    private val knownRouters: Set<HonoRouter> = emptySet(),
 ) {
+    private val routesByRouter = ConcurrentHashMap<HonoRouter, List<HonoRouterRoute>>()
+    private val endpointsByPathMap: Map<String, List<HonoEndpoint>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        endpoints.groupBy { it.path }
+    }
+    private val declarationTargets: Set<PsiElement> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        endpoints.mapTo(hashSetOf()) { it.target }
+    }
+
+    fun isDeclarationTarget(element: PsiElement): Boolean = element in declarationTargets
+
     fun requestMethods(site: HonoNavigationSite, fullPath: String): Set<String> {
         site.method?.let { return setOf(it) }
         return buildSet {
@@ -96,6 +126,77 @@ internal data class HonoRouteGraph(
                 if (placement.containsSiteAt(site, fullPath)) addAll(methods)
             }
         }
+    }
+
+    private val routersByAuthority by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        knownRouters.associateBy { it.requestAuthority }
+    }
+
+    private val requestEndpoints = ConcurrentHashMap<HonoRouter, List<HonoEndpoint>>()
+
+    fun requestRouter(authority: String?): HonoRouter? = authority?.let { routersByAuthority[it] }
+
+    fun endpointsForRequest(authority: String?): Collection<HonoEndpoint> {
+        if (authority == null || !authority.startsWith("hono-router:")) return endpoints
+        val router = requestRouter(authority) ?: return emptyList()
+        return requestEndpoints.getOrPut(router) {
+            // A direct request sees the live route table relative to the receiver.
+            routesFrom(router).map { route ->
+                ProgressManager.checkCanceled()
+                HonoEndpoint(route.method, route.path, route.source, route.target, route.placement.mount != null)
+            }
+        }
+    }
+
+    fun containsRouter(router: HonoRouter): Boolean = router in knownRouters
+
+    fun endpointsForPath(path: String): List<HonoEndpoint> = endpointsByPathMap[path].orEmpty()
+
+    /** Routes reachable from [router] using paths relative to [router], preserving `.route()` snapshots. */
+    fun routesFrom(router: HonoRouter): List<HonoRouterRoute> {
+        if (router !in knownRouters) return emptyList()
+        return routesByRouter.getOrPut(router) {
+            val seen = linkedMapOf<Triple<String, String, JSCallExpression>, HonoRouterRoute>()
+            for (placement in mounts.descendantPlacements(router)) {
+                ProgressManager.checkCanceled()
+                for (definition in definitionsByRouter[placement.router].orEmpty()) {
+                    if (!placement.includes(definition.source)) continue
+                    val path = definition.view.fullPath(placement.prefix, definition.localPath)
+                    seen.putIfAbsent(
+                        Triple(definition.method, path, definition.source),
+                        HonoRouterRoute(definition.method, path, definition.source, definition.target, placement),
+                    )
+                }
+            }
+            seen.values.toList()
+        }
+    }
+
+    /** Expands a [route] relative to [router] into the full mounted paths produced when [router] is itself mounted. */
+    fun fullPathsFor(router: HonoRouter, route: HonoRouterRoute): List<String> {
+        var top = route.placement
+        while (top.parent != null && top.parent.parent != null) top = top.parent
+        val rootRegistration = top.mount?.source ?: route.source
+        return mounts.placementsFor(router)
+            .filter { it.mount?.parent?.router != router && it.includes(rootRegistration) }
+            .map { HonoPath.merge(it.prefix, route.path) }
+            .distinct()
+    }
+
+    fun routersIn(directory: VirtualFile): List<HonoRouter> {
+        val canonicalDir = directory.canonicalFile ?: directory
+        return knownRouters.filter { router ->
+            if (!router.constructor.isValid) return@filter false
+            val file = router.constructor.containingFile?.originalFile?.virtualFile ?: return@filter false
+            VfsUtilCore.isAncestor(directory, file, true) ||
+                VfsUtilCore.isAncestor(canonicalDir, file.canonicalFile ?: file, true)
+        }
+    }
+
+    fun rootRoutersIn(directory: VirtualFile): List<HonoRouter> {
+        val inDirectory = routersIn(directory)
+        val inDirectorySet = inDirectory.toHashSet()
+        return inDirectory.filter { !mounts.hasNonSelfParentIn(it, inDirectorySet) }
     }
 
     val groups = endpoints.groupBy { it.source.containingFile }

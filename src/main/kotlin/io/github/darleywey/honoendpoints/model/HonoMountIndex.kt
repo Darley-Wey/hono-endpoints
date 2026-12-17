@@ -40,13 +40,36 @@ internal class HonoRouterPlacement(
 /** Both the editor and Endpoints use these placements. An editor lookup walks only the router's ancestors. */
 internal class HonoMountIndex(mounts: Collection<HonoMount> = emptyList()) {
     private val incoming = mounts.groupBy { it.child }
+    private val outgoing = mounts.groupBy { it.parent.router }
     private val cache = ConcurrentHashMap<HonoRouter, List<HonoRouterPlacement>>()
+    private val descendantCache = ConcurrentHashMap<HonoRouter, List<HonoRouterPlacement>>()
+
+    fun placementsFor(router: HonoRouter): List<HonoRouterPlacement> = cache.getOrPut(router) {
+        if (router !in incoming) listOf(HonoRouterPlacement(router)) else expandTo(router)
+    }
+
+    fun hasNonSelfParentIn(router: HonoRouter, routers: Set<HonoRouter>): Boolean =
+        incoming[router].orEmpty().any { it.parent.router != router && it.parent.router in routers }
+
+    fun descendantPlacements(root: HonoRouter): List<HonoRouterPlacement> = descendantCache.getOrPut(root) {
+        val result = mutableListOf<HonoRouterPlacement>()
+        val visiting = mutableSetOf<HonoMount>()
+        fun visit(placement: HonoRouterPlacement) {
+            ProgressManager.checkCanceled()
+            result.add(placement)
+            for (mount in outgoing[placement.router].orEmpty()) {
+                if (!placement.includes(mount.source) || !visiting.add(mount)) continue
+                val prefix = mount.parent.fullPath(placement.prefix, mount.prefix)
+                visit(HonoRouterPlacement(mount.child, prefix, mount, placement))
+                visiting.remove(mount)
+            }
+        }
+        visit(HonoRouterPlacement(root))
+        result
+    }
 
     inline fun forEachPlacement(router: HonoRouter, registration: JSCallExpression, visit: (HonoRouterPlacement) -> Unit) {
-        val placements = cache.getOrPut(router) {
-            if (router !in incoming) listOf(HonoRouterPlacement(router)) else expandTo(router)
-        }
-        for (placement in placements) {
+        for (placement in placementsFor(router)) {
             ProgressManager.checkCanceled()
             if (placement.includes(registration)) visit(placement)
         }

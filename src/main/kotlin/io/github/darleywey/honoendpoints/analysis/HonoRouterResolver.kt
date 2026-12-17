@@ -1,6 +1,5 @@
 package io.github.darleywey.honoendpoints.analysis
 
-import com.intellij.lang.ecmascript6.psi.ES6ExportDeclaration
 import com.intellij.lang.ecmascript6.psi.ES6ExportDefaultAssignment
 import com.intellij.lang.ecmascript6.psi.ES6ExportSpecifier
 import com.intellij.lang.ecmascript6.psi.ES6FromClause
@@ -8,20 +7,16 @@ import com.intellij.lang.ecmascript6.psi.ES6ImportSpecifier
 import com.intellij.lang.ecmascript6.psi.ES6ImportedBinding
 import com.intellij.lang.javascript.frameworks.commonjs.CommonJSUtil
 import com.intellij.lang.javascript.psi.JSAssignmentExpression
-import com.intellij.lang.javascript.psi.JSBlockStatement
 import com.intellij.lang.javascript.psi.JSCallExpression
 import com.intellij.lang.javascript.psi.JSDefinitionExpression
 import com.intellij.lang.javascript.psi.JSExpression
-import com.intellij.lang.javascript.psi.JSFunction
 import com.intellij.lang.javascript.psi.JSLiteralExpression
 import com.intellij.lang.javascript.psi.JSNewExpression
 import com.intellij.lang.javascript.psi.JSParenthesizedExpression
 import com.intellij.lang.javascript.psi.JSReferenceExpression
 import com.intellij.lang.javascript.psi.JSVariable
-import com.intellij.lang.javascript.psi.ecmal4.JSAttributeList
-import com.intellij.lang.javascript.psi.ecmal4.JSAttributeListOwner
-import com.intellij.lang.javascript.psi.ecmal4.JSClass
 import com.intellij.openapi.progress.ProgressManager
+import com.intellij.psi.PsiDirectory
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
@@ -129,7 +124,7 @@ internal class HonoRouterResolver {
     private fun followImportSpecifier(specifier: ES6ImportSpecifier): HonoRouterView? {
         val file = resolveFromClause(specifier.declaration?.fromClause, specifier.containingFile)
         if (file != null) {
-            findExportedView(file, specifier.referenceName)?.let { return it }
+            findExportedView(file, HonoModuleSymbolResolver.normalizeExportName(specifier.referenceName))?.let { return it }
         }
         return followResolved(specifier.resolveOverAliases(hashSetOf()).mapNotNull { it.element })
     }
@@ -148,7 +143,7 @@ internal class HonoRouterResolver {
         if (declaration != null && declaration.isReExport) {
             val file = resolveFromClause(declaration.fromClause, specifier.containingFile)
             if (file != null) {
-                val exportName = if (specifier.isExportDefault) null else specifier.referenceName
+                val exportName = HonoModuleSymbolResolver.sourceExportName(specifier)
                 findExportedView(file, exportName)?.let { return it }
             }
         }
@@ -186,28 +181,55 @@ internal class HonoRouterResolver {
         }
     }
 
-    private fun resolveFromClause(fromClause: ES6FromClause?, from: PsiFile?): PsiFile? {
+    internal fun resolveFromClause(
+        fromClause: ES6FromClause?,
+        from: PsiFile?,
+        includeDeclarations: Boolean = false,
+        preferDeclarations: Boolean = false,
+    ): PsiFile? {
         if (fromClause == null || from == null) return null
         val specifier = HonoSymbols.unquote(fromClause.referenceText)
-        resolveModuleFile(from, specifier)?.let { return it }
+        resolveModuleFile(from, specifier, includeDeclarations, preferDeclarations)?.let { return it }
         val referenced = fromClause.resolveReferencedElements().mapNotNull { element ->
             (element as? PsiFile ?: element.containingFile)?.let(::canonicalFile)
         }.distinct()
-        return referenced.singleOrNull()
+        referenced.singleOrNull()?.let { return it }
+        if (includeDeclarations) {
+            return HonoPackageResolver.resolveNodeModulesEntry(from, specifier, preferDeclarations)?.let(::canonicalFile)
+        }
+        return null
     }
 
-    private fun resolveModuleFile(from: PsiFile, specifier: String?): PsiFile? {
+    internal fun resolveModuleFile(
+        from: PsiFile,
+        specifier: String?,
+        includeDeclarations: Boolean = false,
+        preferDeclarations: Boolean = false,
+    ): PsiFile? {
         if (specifier == null || !(specifier.startsWith("./") || specifier.startsWith("../"))) return null
         var directory = from.originalFile.containingDirectory ?: return null
         val parts = specifier.split('/').filter { it.isNotEmpty() && it != "." }
+        val preferDts = includeDeclarations && (preferDeclarations || HonoDeclarationSourceResolver.isDeclarationFile(from))
         for ((index, part) in parts.withIndex()) {
             when {
                 part == ".." -> directory = directory.parentDirectory ?: return null
                 index == parts.lastIndex -> {
+                    val (stem, jsExt) = HonoPackageResolver.stripSingleJsExtension(part)
+                    // For declaration/type imports, check the companion `.d.ts`/`.d.mts`/`.d.cts` before an explicit `.js`.
+                    if (preferDts && jsExt != null) {
+                        HonoPackageResolver.declarationSuffixForJsExtension(jsExt)?.let { dtsExt ->
+                            directory.findFile("$stem$dtsExt")?.let { return it }
+                        }
+                    }
                     // An explicit runtime file can coexist with a same-stem entry point (app.cjs and app.ts).
                     directory.findFile(part)?.let { return it }
-                    val matches = moduleFileNames(part).mapNotNull(directory::findFile).distinct()
-                    return matches.singleOrNull()
+                    val matches = pickModuleMatch(directory, part, includeDeclarations, preferDts)
+                    if (matches != null) return matches
+                    if (includeDeclarations) {
+                        val sub = directory.findSubdirectory(part) ?: return null
+                        return pickModuleMatch(sub, "index", includeDeclarations = true, preferDts = preferDts)
+                    }
+                    return null
                 }
                 else -> directory = directory.findSubdirectory(part) ?: return null
             }
@@ -215,21 +237,28 @@ internal class HonoRouterResolver {
         return null
     }
 
-    private fun moduleFileNames(last: String): List<String> {
-        val withoutJs = last.removeSuffix(".js").removeSuffix(".mjs").removeSuffix(".cjs")
-        return listOf(
-            "$withoutJs.ts",
-            "$withoutJs.tsx",
-            "$withoutJs.mts",
-            "$withoutJs.cts",
-            "$withoutJs.js",
-            "$withoutJs.mjs",
-            "$withoutJs.cjs",
-        ).distinct()
+    private fun pickModuleMatch(
+        directory: PsiDirectory,
+        name: String,
+        includeDeclarations: Boolean,
+        preferDts: Boolean,
+    ): PsiFile? {
+        val candidates = HonoPackageResolver.declarationCandidates(name, includeDeclarations, preferDts)
+        val matches = candidates.mapNotNull(directory::findFile).distinct()
+        if (matches.size == 1) return matches.single()
+        if (matches.isEmpty() || !preferDts) return null
+        val typed = matches.filter { file ->
+            HonoSymbols.isDeclarationFileName(file.name) || HonoPackageResolver.isTypeScriptFileName(file.name)
+        }
+        if (typed.size == 1) return typed.single()
+        val tsOnly = typed.filter { !HonoSymbols.isDeclarationFileName(it.name) }
+        if (tsOnly.size == 1) return tsOnly.single()
+        val dtsOnly = typed.filter { HonoSymbols.isDeclarationFileName(it.name) }
+        return dtsOnly.singleOrNull()
     }
 
-    private fun canonicalFile(file: PsiFile): PsiFile =
-        file.virtualFile?.let { PsiManager.getInstance(file.project).findFile(it) } ?: file
+    internal fun canonicalFile(file: PsiFile): PsiFile =
+        file.originalFile.virtualFile?.let { PsiManager.getInstance(file.project).findFile(it) } ?: file
 
     private fun findExportedView(file: PsiFile, exportName: String?): HonoRouterView? {
         ProgressManager.checkCanceled()
@@ -247,7 +276,7 @@ internal class HonoRouterResolver {
             return findCommonJsDefault(psiFile)
         }
         PsiTreeUtil.findChildrenOfType(psiFile, JSVariable::class.java).forEach { variable ->
-            if (variable.name == exportName && isModuleExport(variable)) {
+            if (variable.name == exportName && HonoModuleSymbolResolver.isModuleExport(variable)) {
                 view(variable.initializer)?.let { return it }
             }
         }
@@ -259,29 +288,6 @@ internal class HonoRouterResolver {
         return null
     }
 
-    private fun findCommonJsDefault(file: PsiFile): HonoRouterView? {
-        PsiTreeUtil.findChildrenOfType(file, JSAssignmentExpression::class.java).forEach { assignment ->
-            val left = assignment.lOperand
-            val target = when (left) {
-                is JSReferenceExpression -> left
-                is JSDefinitionExpression -> left.expression as? JSReferenceExpression
-                else -> null
-            } ?: return@forEach
-            if (target.text == "module.exports" || target.text == "exports") {
-                view(assignment.rOperand)?.let { return it }
-            }
-        }
-        return null
-    }
-}
-
-internal fun isModuleExport(element: PsiElement): Boolean {
-    generateSequence(element) { it.parent }
-        .takeWhile { it !is PsiFile && it !is JSFunction && it !is JSBlockStatement && it !is JSClass }
-        .forEach { current ->
-            if (current is ES6ExportDeclaration || current is ES6ExportDefaultAssignment) return true
-            val attributes = (current as? JSAttributeListOwner)?.attributeList
-            if (attributes?.hasModifier(JSAttributeList.ModifierType.EXPORT) == true) return true
-        }
-    return false
+    private fun findCommonJsDefault(file: PsiFile): HonoRouterView? =
+        HonoModuleSymbolResolver.findCommonJsDefaults(file).firstNotNullOfOrNull(::view)
 }

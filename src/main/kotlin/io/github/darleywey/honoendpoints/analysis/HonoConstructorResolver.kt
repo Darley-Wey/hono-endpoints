@@ -1,5 +1,6 @@
 package io.github.darleywey.honoendpoints.analysis
 
+import com.intellij.lang.ecmascript6.psi.ES6ImportCall
 import com.intellij.lang.ecmascript6.psi.ES6ImportExportDeclaration.ImportExportPrefixKind
 import com.intellij.lang.ecmascript6.psi.ES6ImportExportSpecifier.ImportExportSpecifierKind
 import com.intellij.lang.ecmascript6.psi.ES6ImportSpecifier
@@ -14,9 +15,9 @@ import com.intellij.lang.javascript.psi.JSExpression
 import com.intellij.lang.javascript.psi.JSFunction
 import com.intellij.lang.javascript.psi.JSReferenceExpression
 import com.intellij.lang.javascript.psi.JSVariable
+import com.intellij.lang.javascript.psi.ecma6.TypeScriptGenericOrMappedTypeParameter
 import com.intellij.lang.javascript.psi.ecma6.TypeScriptInterface
 import com.intellij.lang.javascript.psi.ecma6.TypeScriptTypeAlias
-import com.intellij.lang.javascript.psi.ecma6.TypeScriptTypeParameter
 import com.intellij.lang.javascript.psi.ecmal4.JSClass
 import com.intellij.lang.javascript.psi.impl.JSReferenceExpressionImpl
 import com.intellij.lang.javascript.psi.resolve.JSResolveResult
@@ -56,7 +57,13 @@ internal object HonoConstructorResolver {
     ): Boolean {
         ProgressManager.checkCanceled()
         if (reference == null) return false
-        val qualifier = reference.qualifier as? JSReferenceExpression
+        val rawQualifier = reference.qualifier
+        if (rawQualifier is ES6ImportCall) {
+            if (!allowTypeOnly || reference.referenceName != exportName) return false
+            val specifier = rawQualifier.stringArgument?.stringValue ?: return false
+            return modulePredicate(specifier)
+        }
+        val qualifier = rawQualifier as? JSReferenceExpression
         if (qualifier != null) {
             if (qualifier.qualifier != null || reference.referenceName != exportName) return false
             val primary = resolveLocalBinding(qualifier, typeContext = typeContext)
@@ -141,7 +148,7 @@ internal object HonoConstructorResolver {
     }
 
     private fun matchesNamespace(binding: PsiElement, typeContext: Boolean): Boolean = when (binding) {
-        is TypeScriptTypeAlias, is TypeScriptInterface, is TypeScriptTypeParameter -> typeContext
+        is TypeScriptTypeAlias, is TypeScriptInterface, is TypeScriptGenericOrMappedTypeParameter -> typeContext
         is JSVariable, is JSFunction -> !typeContext
         else -> true
     }

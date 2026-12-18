@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-18
+
+### Fixed
+
+- Resolve Hono RPC clients wrapped in homomorphic mapped types and conditional type aliases (such as `NarrowClient<AppClient>`, `DeepReadonly<AppClient>`, `Exclude`/`Extract` key filters, and inline mapped types) via a bounded `HonoClientTypeShapeResolver` while rejecting non-client transformations and non-productive type cycles.
+- Allow self-recursive type aliases to resolve cleanly in `HonoClientResolver.unwrapTypeDeclaration` without triggering false cycle hits or bypassing export caching.
+- Support TypeScript inline `import("hono/...").HonoBase` / `import("hono/types").MergeSchemaPath` declarations (emitted by `tsc`) in type-only symbol checks (`HonoConstructorResolver`) and `.d.ts` schema-based fallback disambiguation (`HonoAppTypeResolver`), with bounded node traversal.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added
@@ -90,7 +98,8 @@
 - Source navigation to route path literals plus HTTP Client, OpenAPI (with JSDoc tags and path parameters), native JavaScript/TypeScript Quick Documentation, and client-examples Endpoints panels.
 - Read-only **Copy Hono File Diagnostics** action for troubleshooting route discovery and indexing scope.
 
-[Unreleased]: https://github.com/Darley-Wey/hono-endpoints/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/Darley-Wey/hono-endpoints/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/Darley-Wey/hono-endpoints/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/Darley-Wey/hono-endpoints/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/Darley-Wey/hono-endpoints/compare/v1.0.2...v1.0.3
 [1.0.2]: https://github.com/Darley-Wey/hono-endpoints/compare/v1.0.1...v1.0.2

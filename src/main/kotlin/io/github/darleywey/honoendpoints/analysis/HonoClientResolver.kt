@@ -30,8 +30,11 @@ import com.intellij.lang.javascript.psi.TypeScriptExpressionWithTypeArguments
 import com.intellij.lang.javascript.psi.TypeScriptSatisfiesExpression
 import com.intellij.lang.javascript.psi.ecma6.JSTypeDeclaration
 import com.intellij.lang.javascript.psi.ecma6.TypeScriptCastExpression
+import com.intellij.lang.javascript.psi.ecma6.TypeScriptConditionalType
 import com.intellij.lang.javascript.psi.ecma6.TypeScriptFunctionType
 import com.intellij.lang.javascript.psi.ecma6.TypeScriptIndexedAccessType
+import com.intellij.lang.javascript.psi.ecma6.TypeScriptMappedType
+import com.intellij.lang.javascript.psi.ecma6.TypeScriptMappedTypeParameter
 import com.intellij.lang.javascript.psi.ecma6.TypeScriptNotNullExpression
 import com.intellij.lang.javascript.psi.ecma6.TypeScriptParenthesizedType
 import com.intellij.lang.javascript.psi.ecma6.TypeScriptPropertySignature
@@ -133,6 +136,7 @@ internal data class ClientScope(
 internal class HonoClientResolver(private val project: Project) {
     internal val routerResolver = HonoRouterResolver()
     private val appTypeResolver = HonoAppTypeResolver(project, this)
+    private val typeShapeResolver = HonoClientTypeShapeResolver(project, this)
     private val exprCache = IdentityHashMap<JSExpression, HonoClientView?>()
     private val typeCache = IdentityHashMap<PsiElement, HonoClientView?>()
     private val routesBySegmentsCache = hashMapOf<HonoRouter, Map<List<String>, List<HonoRouterRoute>>>()
@@ -643,7 +647,7 @@ internal class HonoClientResolver(private val project: Project) {
             ?: HonoModuleSymbolResolver.findCommonJsDefaults(file)
                 .firstNotNullOfOrNull { clientView(it, ClientScope.EMPTY) }
 
-    private fun clientViewFromType(type: PsiElement?, scope: ClientScope = ClientScope.EMPTY): HonoClientView? {
+    internal fun clientViewFromType(type: PsiElement?, scope: ClientScope = ClientScope.EMPTY): HonoClientView? {
         if (type == null) return null
         return memoized(typeCache, type, scope) {
             computeClientViewFromType(type, scope)
@@ -659,6 +663,8 @@ internal class HonoClientResolver(private val project: Project) {
         is TypeScriptIndexedAccessType ->
             clientViewFromType(type.ownerTypeElement, scope)?.appendSegment(staticTypeStringLiteral(type.parameterTypeElement))
         is TypeScriptTypeofType -> clientView(type.expression, scope)
+        is TypeScriptMappedType -> typeShapeResolver.resolveMappedType(type, scope)
+        is TypeScriptConditionalType -> typeShapeResolver.resolveConditionalType(type, scope)
         is TypeScriptSingleType -> resolveSingleTypeClientView(type, scope)
         else -> null
     }
@@ -792,14 +798,16 @@ internal class HonoClientResolver(private val project: Project) {
         return resolved.filterIsInstance<TypeScriptTypeAlias>().singleOrNull()
     }
 
-    private fun unwrapTypeDeclaration(element: PsiElement): PsiElement? = withVisiting(element) {
-        when (element) {
-            is TypeScriptTypeAlias, is TypeScriptTypeParameter -> element
-            is ES6ExportDefaultAssignment -> element.namedElement?.let(::unwrapTypeDeclaration)
-                ?: (unwrapExpression(element.expression) as? JSReferenceExpression)?.let(::resolveTypeDeclaration)
-            is ES6ImportSpecifier, is ES6ImportSpecifierAlias, is ES6ImportedBinding, is ES6ExportSpecifier ->
-                unwrapTypeSymbols(element)
-            else -> element
+    private fun unwrapTypeDeclaration(element: PsiElement): PsiElement? = when (element) {
+        is TypeScriptTypeAlias, is TypeScriptTypeParameter, is TypeScriptMappedTypeParameter -> element
+        else -> withVisiting(element) {
+            when (element) {
+                is ES6ExportDefaultAssignment -> element.namedElement?.let(::unwrapTypeDeclaration)
+                    ?: (unwrapExpression(element.expression) as? JSReferenceExpression)?.let(::resolveTypeDeclaration)
+                is ES6ImportSpecifier, is ES6ImportSpecifierAlias, is ES6ImportedBinding, is ES6ExportSpecifier ->
+                    unwrapTypeSymbols(element)
+                else -> element
+            }
         }
     }
 
@@ -853,7 +861,7 @@ internal class HonoClientResolver(private val project: Project) {
         return ClientScope(map, emptyMap())
     }
 
-    private fun isClientTypeWrapper(ref: JSReferenceExpression?, argCount: Int): Boolean {
+    internal fun isClientTypeWrapper(ref: JSReferenceExpression?, argCount: Int): Boolean {
         if (ref == null || argCount != 1) return false
         val name = ref.referenceName ?: return false
         if (name in BUILTIN_TYPE_WRAPPERS && HonoModuleSymbolResolver.isGlobalSymbol(ref, name, typeContext = true, project = project)) {

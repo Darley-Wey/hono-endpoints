@@ -17,6 +17,7 @@ import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
+import io.github.darleywey.honoendpoints.framework.HonoPath
 import io.github.darleywey.honoendpoints.framework.HonoSymbols
 import java.util.IdentityHashMap
 
@@ -262,7 +263,9 @@ internal class HonoAppTypeResolver(
     private fun extractHonoSchemaPaths(typeElement: PsiElement?): Set<String> {
         val out = linkedSetOf<String>()
         val visited = IdentityHashMap<PsiElement, Boolean>()
-        collectHonoSchema(typeElement, 0, visited, out)
+        val routeVisited = IdentityHashMap<PsiElement, MutableSet<String>>()
+        val nodesRemaining = intArrayOf(MAX_SCHEMA_NODES)
+        collectHonoSchema(typeElement, 0, visited, routeVisited, nodesRemaining, out)
         return out
     }
 
@@ -270,32 +273,38 @@ internal class HonoAppTypeResolver(
         typeElement: PsiElement?,
         depth: Int,
         visited: IdentityHashMap<PsiElement, Boolean>,
+        routeVisited: IdentityHashMap<PsiElement, MutableSet<String>>,
+        nodesRemaining: IntArray,
         out: MutableSet<String>,
     ) {
-        if (typeElement == null || depth > MAX_SCHEMA_DEPTH || out.size >= MAX_SCHEMA_PATHS) return
+        if (typeElement == null || depth > MAX_SCHEMA_DEPTH || out.size >= MAX_SCHEMA_PATHS || nodesRemaining[0] <= 0) return
         if (visited.put(typeElement, true) != null) return
+        nodesRemaining[0]--
         ProgressManager.checkCanceled()
         when (typeElement) {
-            is TypeScriptParenthesizedType -> collectHonoSchema(typeElement.innerType, depth + 1, visited, out)
+            is TypeScriptParenthesizedType ->
+                collectHonoSchema(typeElement.innerType, depth + 1, visited, routeVisited, nodesRemaining, out)
             is TypeScriptUnionOrIntersectionType -> {
-                for (member in typeElement.types) collectHonoSchema(member, depth + 1, visited, out)
+                for (member in typeElement.types) {
+                    collectHonoSchema(member, depth + 1, visited, routeVisited, nodesRemaining, out)
+                }
             }
             is TypeScriptTypeofType -> {
                 val ref = HonoClientResolver.unwrapExpression(typeElement.expression) as? JSReferenceExpression ?: return
                 val variable = owner.resolveTypeofVariable(ref) ?: return
-                collectHonoSchema(variable.typeElement, depth + 1, visited, out)
+                collectHonoSchema(variable.typeElement, depth + 1, visited, routeVisited, nodesRemaining, out)
             }
             is TypeScriptSingleType -> {
                 val ref = typeElement.typeReference()
                 if (HonoModuleSymbolResolver.isHonoClassReference(ref)) {
                     typeElement.typeArguments.getOrNull(1)?.let { schema ->
-                        collectSchemaRouteKeys(schema, depth + 1, visited, out)
+                        collectSchemaRouteKeys(schema, "/", depth + 1, routeVisited, nodesRemaining, out)
                     }
                 } else if (owner.isAppTypeWrapper(ref, typeElement.typeArguments.size)) {
-                    collectHonoSchema(typeElement.typeArguments[0], depth + 1, visited, out)
+                    collectHonoSchema(typeElement.typeArguments[0], depth + 1, visited, routeVisited, nodesRemaining, out)
                 } else {
                     val alias = ref?.let(owner::resolveTypeDeclaration) as? TypeScriptTypeAlias ?: return
-                    collectHonoSchema(alias.typeDeclaration, depth + 1, visited, out)
+                    collectHonoSchema(alias.typeDeclaration, depth + 1, visited, routeVisited, nodesRemaining, out)
                 }
             }
         }
@@ -303,42 +312,57 @@ internal class HonoAppTypeResolver(
 
     private fun collectSchemaRouteKeys(
         typeElement: PsiElement?,
+        prefix: String,
         depth: Int,
-        visited: IdentityHashMap<PsiElement, Boolean>,
+        visited: IdentityHashMap<PsiElement, MutableSet<String>>,
+        nodesRemaining: IntArray,
         out: MutableSet<String>,
     ) {
-        if (typeElement == null || depth > MAX_SCHEMA_DEPTH || out.size >= MAX_SCHEMA_PATHS) return
-        if (visited.put(typeElement, true) != null) return
+        if (typeElement == null || depth > MAX_SCHEMA_DEPTH || out.size >= MAX_SCHEMA_PATHS || nodesRemaining[0] <= 0) return
+        if (!visited.getOrPut(typeElement, ::hashSetOf).add(prefix)) return
+        nodesRemaining[0]--
         ProgressManager.checkCanceled()
         when (typeElement) {
-            is TypeScriptParenthesizedType -> collectSchemaRouteKeys(typeElement.innerType, depth + 1, visited, out)
+            is TypeScriptParenthesizedType ->
+                collectSchemaRouteKeys(typeElement.innerType, prefix, depth + 1, visited, nodesRemaining, out)
             // Hono combines chained methods with `&` and `.route()` sub-schemas with `|`.
             is TypeScriptUnionOrIntersectionType -> {
-                for (member in typeElement.types) collectSchemaRouteKeys(member, depth + 1, visited, out)
+                for (member in typeElement.types) {
+                    collectSchemaRouteKeys(member, prefix, depth + 1, visited, nodesRemaining, out)
+                }
             }
             is TypeScriptObjectType -> {
                 for (member in typeElement.typeMembers) {
                     if (out.size >= MAX_SCHEMA_PATHS) break
                     val prop = member as? TypeScriptPropertySignature ?: continue
                     val key = HonoSymbols.unquote(prop.memberName) ?: continue
-                    if (key.startsWith("/")) out += key
+                    if (key.startsWith("/")) out += HonoPath.merge(prefix, key)
                 }
             }
             is TypeScriptSingleType -> {
                 val ref = typeElement.typeReference() ?: return
                 if (HonoConstructorResolver.isImportedSymbol(ref, "ToSchema", true, HonoSymbols::isHonoModule, typeContext = true)) {
                     val path = staticTypeStringLiteral(typeElement.typeArguments.getOrNull(1))
-                    if (path != null && path.startsWith("/")) out += path
+                    if (path != null && path.startsWith("/")) out += HonoPath.merge(prefix, path)
+                    return
+                }
+                if (HonoConstructorResolver.isImportedSymbol(ref, "MergeSchemaPath", true, HonoSymbols::isHonoModule, typeContext = true)) {
+                    val subPath = staticTypeStringLiteral(typeElement.typeArguments.getOrNull(1)) ?: return
+                    val nextPrefix = HonoPath.merge(prefix, subPath)
+                    collectSchemaRouteKeys(typeElement.typeArguments.getOrNull(0), nextPrefix, depth + 1, visited, nodesRemaining, out)
                     return
                 }
                 val alias = owner.resolveTypeDeclaration(ref) as? TypeScriptTypeAlias
-                if (alias != null) collectSchemaRouteKeys(alias.typeDeclaration, depth + 1, visited, out)
+                if (alias != null) {
+                    collectSchemaRouteKeys(alias.typeDeclaration, prefix, depth + 1, visited, nodesRemaining, out)
+                }
             }
         }
     }
 
     companion object {
-        private const val MAX_SCHEMA_DEPTH = 16
+        private const val MAX_SCHEMA_DEPTH = 32
         private const val MAX_SCHEMA_PATHS = 512
+        private const val MAX_SCHEMA_NODES = 4096
     }
 }
